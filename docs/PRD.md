@@ -46,7 +46,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Lobby list updates live without manual refresh whenever PvP rooms are created, joined, change phase, return to waiting, or are closed/expired.
 - A player can only be in one active room/game at a time.
 - Joining a room is atomic: if two players click **Join** simultaneously, exactly one enters and the other sees a clear "game no longer available" message.
-- Up to 10 total rooms (waiting, in-play, or finished with players still on the post-game screen) can exist at once—a room continues to count toward the cap until all players have left or disconnected; when the cap is reached, **Create game** is disabled with an explanatory message.
+- Up to 10 public PvP rooms (waiting, in-play, or finished with players still on the post-game screen) can exist at once—a room continues to count toward the cap until all players have left or disconnected; when the cap is reached, **Create game** is disabled with an explanatory message.
 - A waiting room is removed immediately if the host leaves or cancels, or after the 60-second grace period if the host disconnects.
 
 ### F-03 Pre-Game Ready-Up
@@ -140,7 +140,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Multi-instance horizontal scaling and native mobile apps.
 
 ## Open Questions
-- None. All v1 and v1.1 F-09 product questions (server-side single Hunt & Target AI, 800 ms delay, standard timers, 10-room cap, instant rematch after normal end, SQLite `is_ai` persistence) are resolved.
+- None. All v1 and v1.1 F-09 product questions (server-side single Hunt & Target AI, 800 ms delay, standard timers, separate 20-room AI cap, instant rematch after normal end, SQLite `is_ai` persistence) are resolved.
 
 ## v1.1 Features
 
@@ -154,7 +154,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 4. After a normal all-sunk finish, clicking **Rematch** immediately starts a fresh placement phase against the AI; clicking **Leave game** during placement or battle forfeits and returns the player to the lobby.
 
 **Done when:**
-- Clicking **Play vs AI** in the lobby starts a placement-phase room immediately (subject to the 10-room global cap and single-active-room rule) with the AI's fleet pre-confirmed and hidden from the client.
+- Clicking **Play vs AI** in the lobby starts a placement-phase room immediately (subject to a separate 20-room AI cap and the single-active-room rule, independent of the 10-room public PvP cap) with the AI's fleet pre-confirmed and hidden from the client.
 - The AI uses fair Hunt & Target targeting (checkerboard hunting + following hits along ship axes) based solely on its own shot results, firing after a short (~800 ms) delay.
 - Standard 60s placement, 30s turn, and 60s reconnect grace timers work identically to PvP; refreshing restores the active AI match, and grace expiry ends it as `disconnect_timeout` with the AI winning.
 - Rematch after an `all_sunk` finish immediately begins a new placement phase with a re-randomized AI fleet, and every finished AI match is persisted to SQLite marked as an AI game.

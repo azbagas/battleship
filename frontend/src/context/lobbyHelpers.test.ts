@@ -49,6 +49,9 @@ describe('lobbyErrorMessage', () => {
     expect(lobbyErrorMessage({ code: ErrorCode.OpponentNotPresent, message: 'raw' })).toBe(
       'Opponent has already left the room. Rematch is unavailable.',
     )
+    expect(lobbyErrorMessage({ code: ErrorCode.AIRoomCapReached, message: 'raw' })).toBe(
+      'Maximum AI match capacity reached (20 matches). Please try again shortly or join a public game.',
+    )
   })
 
   it('falls back to the server message, then a generic one', () => {

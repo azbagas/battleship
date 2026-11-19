@@ -15,10 +15,10 @@ func (m *LobbyManager) CreateAIRoom(playerID string) (*Room, error) {
 	}
 
 	m.mu.Lock()
-	if total := m.activeRoomsCountLocked(); total >= m.maxRooms {
+	if totalAI := m.activeAIRoomsCountLocked(); totalAI >= m.maxAIRooms {
 		m.mu.Unlock()
-		slog.Warn("AI room creation rejected: room cap reached", "playerId", playerID, "totalRooms", total, "maxRooms", m.maxRooms)
-		return nil, ErrRoomCapReached
+		slog.Warn("AI room creation rejected: AI room cap reached", "playerId", playerID, "aiRooms", totalAI, "maxAIRooms", m.maxAIRooms)
+		return nil, ErrAIRoomCapReached
 	}
 
 	if currentRoomID, err := m.registry.GetPlayerRoom(playerID); err == nil && currentRoomID != "" {
@@ -52,14 +52,12 @@ func (m *LobbyManager) CreateAIRoom(playerID string) (*Room, error) {
 
 	placementDeadline := m.schedulePlacementTimerLocked(room)
 	stateView := m.buildRoomStateViewLocked(room, "host")
-	totalRooms := m.activeRoomsCountLocked()
-	subscribers := m.subscriberListLocked()
+	aiRooms := m.activeAIRoomsCountLocked()
 	m.mu.Unlock()
 
-	slog.Info("AI room created", "roomId", room.ID, "hostId", playerID, "hostName", host.DisplayName, "deadline", placementDeadline, "totalRooms", totalRooms, "maxRooms", m.maxRooms)
+	slog.Info("AI room created", "roomId", room.ID, "hostId", playerID, "hostName", host.DisplayName, "deadline", placementDeadline, "aiRooms", aiRooms, "maxAIRooms", m.maxAIRooms)
 
 	m.send(playerID, "room.state", stateView)
-	m.broadcastLobbyRemove(subscribers, roomID, totalRooms, playerID)
 
 	return room, nil
 }

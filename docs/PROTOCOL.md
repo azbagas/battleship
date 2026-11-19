@@ -127,7 +127,7 @@ Opens a new waiting room. Rejects if player is already in a room or if the 10-ro
 ```
 
 #### `lobby.createAI`
-Starts a single-player match against the server-side AI opponent (`"ai_opponent"` / `"AI Opponent"`). Skips `waiting` and `ready-up`, entering `placement` immediately with a pre-confirmed randomized AI fleet. Counts toward the 10-room global cap and rejects if the player is already in a room.
+Starts a single-player match against the server-side AI opponent (`"ai_opponent"` / `"AI Opponent"`). Skips `waiting` and `ready-up`, entering `placement` immediately with a pre-confirmed randomized AI fleet. Enforces a separate 20-room AI capacity cap (excluded from the 10-room public PvP lobby count) and rejects if the player is already in a room.
 ```json
 {
   "type": "lobby.createAI",
@@ -492,7 +492,8 @@ When an invalid or out-of-turn message is received, the server responds with a s
 | `INVALID_NAME` | Display name does not meet 1–20 character requirement. | Prompt user to enter valid callsign. |
 | `SESSION_ALREADY_ACTIVE` | Second concurrent tab connected with the same session token. | Halt reconnection; prompt user to close duplicate tab. |
 | `BAD_REQUEST` | Malformed JSON or missing required fields. | Inspect client payload structure. |
-| `ROOM_CAP_REACHED` | Global 10-room cap reached. | Disable Create Game button; wait for room to conclude. |
+| `ROOM_CAP_REACHED` | Public 10-room PvP cap reached. | Disable Create Game button; wait for a public room to conclude. |
+| `AI_ROOM_CAP_REACHED` | Separate 20-room solo AI cap reached. | Show error alert; wait for an AI slot to free up or join a public game. |
 | `ALREADY_IN_ROOM` | Player tried to create or join a room while in an active room. | Must leave or finish current room first. |
 | `ROOM_NOT_FOUND` | Specified `roomId` does not exist. | Refresh lobby snapshot. |
 | `ROOM_NOT_AVAILABLE` | Room was already joined by another player (atomic join lost). | Display "game no longer available"; stay in lobby. |

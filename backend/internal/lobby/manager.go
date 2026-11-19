@@ -16,6 +16,7 @@ import (
 // Sentinel errors for lobby operations.
 var (
 	ErrRoomCapReached     = errors.New("maximum room capacity reached (10 rooms)")
+	ErrAIRoomCapReached   = errors.New("maximum AI match capacity reached (20 matches)")
 	ErrAlreadyInRoom      = errors.New("player already has an active room or game")
 	ErrRoomNotFound       = errors.New("room not found")
 	ErrRoomNotAvailable   = errors.New("game is no longer available")
@@ -49,10 +50,17 @@ func WithClock(clock Clock) Option {
 	}
 }
 
-// WithMaxRooms sets the maximum allowed concurrent rooms.
+// WithMaxRooms sets the maximum allowed concurrent public PvP rooms.
 func WithMaxRooms(max int) Option {
 	return func(m *LobbyManager) {
 		m.maxRooms = max
+	}
+}
+
+// WithMaxAIRooms sets the maximum allowed concurrent solo AI rooms.
+func WithMaxAIRooms(max int) Option {
+	return func(m *LobbyManager) {
+		m.maxAIRooms = max
 	}
 }
 
@@ -93,6 +101,7 @@ type LobbyManager struct {
 	senders          map[string]ClientSender
 	clock            Clock
 	maxRooms         int
+	maxAIRooms       int
 	disconnectGrace  time.Duration
 	aiTurnDelay      time.Duration
 	rng              *mrand.Rand
@@ -108,6 +117,7 @@ func NewLobbyManager(registry *SessionRegistry, opts ...Option) *LobbyManager {
 		senders:          make(map[string]ClientSender),
 		clock:            RealClock{},
 		maxRooms:         10,
+		maxAIRooms:       20,
 		disconnectGrace:  60 * time.Second,
 		aiTurnDelay:      defaultAITurnDelay,
 	}
@@ -212,12 +222,31 @@ func (m *LobbyManager) playerDisplayName(playerID, fallback string) string {
 	return fallback
 }
 
-// activeRoomsCountLocked returns the total number of existing rooms (waiting, in-play,
-// or finished with players still present). A room remains counted until it is deleted
-// once all players leave or disconnect.
+// activeRoomsCountLocked returns the total number of public PvP rooms counting toward
+// capacity (waiting, in-play, or finished with players still present). Solo AI rooms are
+// tracked separately under maxAIRooms so public counts always match the lobby list.
 // Caller must hold m.mu.
 func (m *LobbyManager) activeRoomsCountLocked() int {
-	return len(m.rooms)
+	count := 0
+	for _, room := range m.rooms {
+		if !room.IsAI {
+			count++
+		}
+	}
+	return count
+}
+
+// activeAIRoomsCountLocked returns the number of active solo AI rooms counting toward
+// maxAIRooms until the human player leaves or disconnects past grace.
+// Caller must hold m.mu.
+func (m *LobbyManager) activeAIRoomsCountLocked() int {
+	count := 0
+	for _, room := range m.rooms {
+		if room.IsAI {
+			count++
+		}
+	}
+	return count
 }
 
 // subscriberListLocked returns a snapshot slice of subscribed player IDs.
@@ -453,12 +482,19 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 	return view
 }
 
-// TotalRooms returns the total number of existing rooms counting toward capacity
+// TotalRooms returns the total number of public PvP rooms counting toward capacity
 // (waiting, in-play, and finished rooms that still have players present).
 func (m *LobbyManager) TotalRooms() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.activeRoomsCountLocked()
+}
+
+// TotalAIRooms returns the number of active solo AI rooms in memory.
+func (m *LobbyManager) TotalAIRooms() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.activeAIRoomsCountLocked()
 }
 
 // TotalRoomsInMemory returns the total number of all room objects in memory, including finished.

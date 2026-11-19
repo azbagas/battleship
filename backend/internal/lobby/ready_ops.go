@@ -276,9 +276,7 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 		m.send(opponentID, "room.state", opponentView)
 	}
 
-	if isAI {
-		m.broadcastLobbyRemove(subscribers, roomID, totalRooms, playerID)
-	} else {
+	if !isAI {
 		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms, playerID)
 	}
 	return nil
@@ -312,6 +310,7 @@ func (m *LobbyManager) leaveFinishedLocked(room *Room, playerID string) error {
 		}
 	}
 
+	isAI := room.IsAI
 	roomDeleted := false
 	if !otherInRoom {
 		delete(m.rooms, room.ID)
@@ -332,7 +331,7 @@ func (m *LobbyManager) leaveFinishedLocked(room *Room, playerID string) error {
 
 	m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
 
-	if roomDeleted {
+	if roomDeleted && !isAI {
 		m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
 	}
 

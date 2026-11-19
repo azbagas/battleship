@@ -35,8 +35,8 @@ func setupAITest(t *testing.T, opts ...Option) (*SessionRegistry, *LobbyManager,
 	return reg, mgr, clock, p, sender, mockStore
 }
 
-func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndCountsTowardCap(t *testing.T) {
-	reg, mgr, _, p, sender, _ := setupAITest(t, WithMaxRooms(2))
+func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndSeparateCap(t *testing.T) {
+	reg, mgr, _, p, sender, _ := setupAITest(t, WithMaxRooms(1), WithMaxAIRooms(2))
 
 	sub, err := reg.CreatePlayer("Observer")
 	if err != nil {
@@ -51,9 +51,23 @@ func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndCountsTowardCap(t *te
 		t.Fatalf("CreatePlayer third failed: %v", err)
 	}
 
+	pvpHost, err := reg.CreatePlayer("PvPHost")
+	if err != nil {
+		t.Fatalf("CreatePlayer pvpHost failed: %v", err)
+	}
+
+	// Fill the PvP cap (maxRooms=1) first to prove AI capacity is independent.
+	if _, err := mgr.CreateRoom(pvpHost.ID); err != nil {
+		t.Fatalf("CreateRoom failed: %v", err)
+	}
+	if mgr.TotalRooms() != 1 {
+		t.Fatalf("expected TotalRooms=1, got %d", mgr.TotalRooms())
+	}
+	subSender.reset()
+
 	room, err := mgr.CreateAIRoom(p.ID)
 	if err != nil {
-		t.Fatalf("CreateAIRoom failed: %v", err)
+		t.Fatalf("CreateAIRoom failed even though PvP cap was full: %v", err)
 	}
 
 	if !room.IsAI {
@@ -72,7 +86,13 @@ func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndCountsTowardCap(t *te
 		t.Fatalf("AI fleet invalid: %v", err)
 	}
 	if mgr.TotalRooms() != 1 {
-		t.Fatalf("expected TotalRooms=1, got %d", mgr.TotalRooms())
+		t.Fatalf("expected public TotalRooms to remain 1 (AI excluded), got %d", mgr.TotalRooms())
+	}
+	if mgr.TotalAIRooms() != 1 {
+		t.Fatalf("expected TotalAIRooms=1, got %d", mgr.TotalAIRooms())
+	}
+	if snap := mgr.GetLobbySnapshot(); snap.TotalRooms != 1 || len(snap.Rooms) != 1 {
+		t.Fatalf("expected snapshot TotalRooms=1 and 1 PvP room, got total=%d len=%d", snap.TotalRooms, len(snap.Rooms))
 	}
 
 	// Host receives room.state with isAi=true and opponentConfirmed=true
@@ -85,14 +105,9 @@ func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndCountsTowardCap(t *te
 		t.Fatalf("unexpected AI RoomStateView: %+v", view)
 	}
 
-	// Observer receives lobby.update with updated totalRooms=1
-	updates := filterMessages(subSender, "lobby.update")
-	if len(updates) != 1 {
-		t.Fatalf("expected 1 lobby.update for observer, got %d", len(updates))
-	}
-	upd := updates[0].payload.(LobbyUpdatePayload)
-	if upd.TotalRooms != 1 || upd.Action != "remove" {
-		t.Fatalf("unexpected lobby update: %+v", upd)
+	// Observer receives NO lobby.update when an AI room is created
+	if updates := filterMessages(subSender, "lobby.update"); len(updates) != 0 {
+		t.Fatalf("expected 0 lobby.updates for observer on AI room creation, got %+v", updates)
 	}
 
 	// Same player cannot create another room while already in AI room
@@ -100,14 +115,17 @@ func TestCreateAIRoom_StartsInPlacementWithLockedAIFleetAndCountsTowardCap(t *te
 		t.Fatalf("expected ErrAlreadyInRoom, got %v", err)
 	}
 
-	// Second player fills the remaining capacity (maxRooms=2)
+	// Second player fills the remaining AI capacity (maxAIRooms=2)
 	if _, err := mgr.CreateAIRoom(sub.ID); err != nil {
 		t.Fatalf("second CreateAIRoom failed: %v", err)
 	}
+	if mgr.TotalAIRooms() != 2 || mgr.TotalRooms() != 1 {
+		t.Fatalf("expected TotalAIRooms=2 and TotalRooms=1, got ai=%d pvp=%d", mgr.TotalAIRooms(), mgr.TotalRooms())
+	}
 
-	// Third player hits global room cap
-	if _, err := mgr.CreateAIRoom(third.ID); !errors.Is(err, ErrRoomCapReached) {
-		t.Fatalf("expected ErrRoomCapReached, got %v", err)
+	// Third player hits AI room cap
+	if _, err := mgr.CreateAIRoom(third.ID); !errors.Is(err, ErrAIRoomCapReached) {
+		t.Fatalf("expected ErrAIRoomCapReached, got %v", err)
 	}
 }
 

@@ -141,7 +141,7 @@ export const LobbyScreen: React.FC = () => {
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               <span>
-                Maximum capacity reached (10 rooms). New rooms cannot be created until an active game completes. You may still join any available waiting room below.
+                Maximum capacity reached (10 rooms). New public rooms cannot be created until an active game completes. You may still join an available waiting room below or play vs AI.
               </span>
             </div>
           )}
@@ -192,12 +192,8 @@ export const LobbyScreen: React.FC = () => {
             <button
               type="button"
               onClick={createAIRoom}
-              disabled={isCreating || isCreatingAI || isRoomCapReached}
-              title={
-                isRoomCapReached
-                  ? 'Maximum room capacity reached (10 rooms)'
-                  : 'Start a single-player match against the AI'
-              }
+              disabled={isCreating || isCreatingAI}
+              title="Start a single-player match against the AI"
               className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white font-medium text-xs transition shadow-lg shadow-emerald-950/40 flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
             >
               {isCreatingAI ? (
@@ -325,7 +321,7 @@ export const LobbyScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={createAIRoom}
-                disabled={isCreating || isCreatingAI || isRoomCapReached}
+                disabled={isCreating || isCreatingAI}
                 className="px-4 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-emerald-400"
               >
                 {isCreatingAI ? 'Starting AI Match...' : 'Start Solo Match vs AI'}

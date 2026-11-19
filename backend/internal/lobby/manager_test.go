@@ -447,9 +447,12 @@ func TestGetLobbySnapshot_SortsOpenBeforeOccupiedAndExcludesAI(t *testing.T) {
 	}
 
 	snap := mgr.GetLobbySnapshot()
-	// TotalRooms includes the AI room (4), while snapshot Rooms excludes AI (3)
-	if snap.TotalRooms != 4 {
-		t.Fatalf("expected TotalRooms=4, got %d", snap.TotalRooms)
+	// TotalRooms excludes the AI room (3), matching visible snapshot Rooms (3)
+	if snap.TotalRooms != 3 {
+		t.Fatalf("expected TotalRooms=3 (AI excluded), got %d", snap.TotalRooms)
+	}
+	if mgr.TotalAIRooms() != 1 || mgr.TotalRoomsInMemory() != 4 {
+		t.Fatalf("expected TotalAIRooms=1 and TotalRoomsInMemory=4, got ai=%d mem=%d", mgr.TotalAIRooms(), mgr.TotalRoomsInMemory())
 	}
 	if len(snap.Rooms) != 3 {
 		t.Fatalf("expected 3 visible PvP rooms in snapshot, got %d", len(snap.Rooms))

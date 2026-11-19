@@ -402,6 +402,7 @@ var lobbyErrorCodes = []struct {
 	code   string
 }{
 	{lobby.ErrRoomCapReached, ErrCodeRoomCapReached},
+	{lobby.ErrAIRoomCapReached, ErrCodeAIRoomCapReached},
 	{lobby.ErrAlreadyInRoom, ErrCodeAlreadyInRoom},
 	{lobby.ErrRoomNotFound, ErrCodeRoomNotFound},
 	{lobby.ErrRoomNotAvailable, ErrCodeRoomNotAvailable},

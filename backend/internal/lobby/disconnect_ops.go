@@ -84,6 +84,7 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 			notifyOtherRematchCancelled = true
 		}
 
+		isAI := room.IsAI
 		roomDeleted := false
 		if !otherInRoom {
 			delete(m.rooms, room.ID)
@@ -100,7 +101,7 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 			m.send(opponentID, "rematch.cancelled", RematchCancelledPayload{Reason: "disconnected"})
 		}
 
-		if roomDeleted {
+		if roomDeleted && !isAI {
 			m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
 		}
 
@@ -148,12 +149,9 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			m.recordGameLocked(room)
 			delete(m.rooms, roomID)
 			_ = m.registry.ClearCurrentRoom(playerID)
-			totalRooms := m.activeRoomsCountLocked()
-			subscribers := m.subscriberListLocked()
 			m.mu.Unlock()
 
 			slog.Info("AI match ended via player disconnect timeout", "roomId", roomID, "playerId", playerID, "totalShots", len(room.ShotLog))
-			m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
 			return
 		}
 

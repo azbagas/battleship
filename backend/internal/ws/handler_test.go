@@ -2419,39 +2419,92 @@ func TestWebSocket_LobbyOnlinePlayerCount(t *testing.T) {
 		t.Fatalf("expected presence update onlinePlayers=2, got %+v", updJoin)
 	}
 
-	// 3. Bob starts an AI match -> Alice receives remove/totalRooms update still showing onlinePlayers=2 (AI excluded)
+	// 3. Bob starts an AI match -> Bob receives room.state(isAi=true); Alice gets no lobby.update because AI matches are excluded from public room count
 	createAIMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: map[string]any{}})
 	if err := connBob.Write(ctx, websocket.MessageText, createAIMsg); err != nil {
 		t.Fatalf("write lobby.createAI: %v", err)
 	}
-	typAI, payloadAI := readEnvelope(t, ctx, connAlice)
-	if typAI != TypeLobbyUpdate {
-		t.Fatalf("expected Alice to receive %s after AI room creation, got %s", TypeLobbyUpdate, typAI)
+	typBob, payloadBob := readEnvelope(t, ctx, connBob)
+	if typBob != TypeRoomState {
+		t.Fatalf("expected Bob to receive %s after AI room creation, got %s", TypeRoomState, typBob)
 	}
-	var updAI lobby.LobbyUpdatePayload
-	if err := json.Unmarshal(payloadAI, &updAI); err != nil {
-		t.Fatalf("unmarshal AI lobby.update: %v", err)
+	var bobState lobby.RoomStateView
+	if err := json.Unmarshal(payloadBob, &bobState); err != nil {
+		t.Fatalf("unmarshal Bob room.state: %v", err)
 	}
-	if updAI.OnlinePlayers != 2 {
-		t.Fatalf("expected onlinePlayers=2 (AI excluded), got %d", updAI.OnlinePlayers)
+	if !bobState.IsAI {
+		t.Fatalf("expected Bob room.state IsAI=true")
 	}
 
-	// 4. Bob disconnects -> Alice receives lobby.update presence with onlinePlayers=1
+	// 4. Bob disconnects -> Alice receives lobby.update presence with onlinePlayers=1 (no prior AI room update)
 	_ = connBob.Close(websocket.StatusNormalClosure, "bob leaving")
-	for {
-		typDisc, payloadDisc := readEnvelope(t, ctx, connAlice)
-		if typDisc != TypeLobbyUpdate {
-			continue
-		}
-		var updDisc lobby.LobbyUpdatePayload
-		if err := json.Unmarshal(payloadDisc, &updDisc); err != nil {
-			t.Fatalf("unmarshal disconnect lobby.update: %v", err)
-		}
-		if updDisc.Action == "presence" {
-			if updDisc.OnlinePlayers != 1 {
-				t.Fatalf("expected onlinePlayers=1 after Bob disconnect, got %d", updDisc.OnlinePlayers)
-			}
-			break
-		}
+	typDisc, payloadDisc := readEnvelope(t, ctx, connAlice)
+	if typDisc != TypeLobbyUpdate {
+		t.Fatalf("expected Alice to receive %s on Bob disconnect, got %s", TypeLobbyUpdate, typDisc)
+	}
+	var updDisc lobby.LobbyUpdatePayload
+	if err := json.Unmarshal(payloadDisc, &updDisc); err != nil {
+		t.Fatalf("unmarshal disconnect lobby.update: %v", err)
+	}
+	if updDisc.Action != "presence" || updDisc.OnlinePlayers != 1 || updDisc.TotalRooms != 0 {
+		t.Fatalf("expected presence update onlinePlayers=1 totalRooms=0, got %+v", updDisc)
+	}
+}
+
+func TestWebSocket_AIRoomCapIndependentOfPvPCap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _ := setupTestServer(t, lobby.WithMaxRooms(1), lobby.WithMaxAIRooms(1))
+
+	c1, _, _ := connectAndHandshake(t, ctx, server.URL, "PvPHost", "")
+	defer func() { _ = c1.Close(websocket.StatusNormalClosure, "done") }()
+
+	c2, _, _ := connectAndHandshake(t, ctx, server.URL, "AIPlayer1", "")
+	defer func() { _ = c2.Close(websocket.StatusNormalClosure, "done") }()
+
+	c3, _, _ := connectAndHandshake(t, ctx, server.URL, "AIPlayer2", "")
+	defer func() { _ = c3.Close(websocket.StatusNormalClosure, "done") }()
+
+	// 1. Fill PvP cap (1/1)
+	createPvP, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
+	if err := c1.Write(ctx, websocket.MessageText, createPvP); err != nil {
+		t.Fatalf("write lobby.create: %v", err)
+	}
+	t1, _ := readNonPresenceEnvelope(t, ctx, c1)
+	if t1 != TypeRoomState {
+		t.Fatalf("expected c1 room.state, got %s", t1)
+	}
+
+	// 2. c2 can still start an AI match even though PvP cap is full
+	createAI, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: struct{}{}})
+	if err := c2.Write(ctx, websocket.MessageText, createAI); err != nil {
+		t.Fatalf("write lobby.createAI (c2): %v", err)
+	}
+	t2, _ := readNonPresenceEnvelope(t, ctx, c2)
+	for t2 == TypeLobbyUpdate {
+		t2, _ = readNonPresenceEnvelope(t, ctx, c2)
+	}
+	if t2 != TypeRoomState {
+		t.Fatalf("expected c2 room.state, got %s", t2)
+	}
+
+	// 3. c3 hits separate AI_ROOM_CAP_REACHED
+	if err := c3.Write(ctx, websocket.MessageText, createAI); err != nil {
+		t.Fatalf("write lobby.createAI (c3): %v", err)
+	}
+	t3, p3 := readNonPresenceEnvelope(t, ctx, c3)
+	for t3 == TypeLobbyUpdate {
+		t3, p3 = readNonPresenceEnvelope(t, ctx, c3)
+	}
+	if t3 != TypeError {
+		t.Fatalf("expected c3 error, got %s", t3)
+	}
+	var ep ErrorPayload
+	if err := json.Unmarshal(p3, &ep); err != nil {
+		t.Fatalf("unmarshal error payload: %v", err)
+	}
+	if ep.Code != ErrCodeAIRoomCapReached {
+		t.Fatalf("expected %s, got %s", ErrCodeAIRoomCapReached, ep.Code)
 	}
 }

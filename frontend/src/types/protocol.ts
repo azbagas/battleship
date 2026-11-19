@@ -236,6 +236,7 @@ export const ErrorCode = {
   SessionAlreadyActive: 'SESSION_ALREADY_ACTIVE',
   BadRequest: 'BAD_REQUEST',
   RoomCapReached: 'ROOM_CAP_REACHED',
+  AIRoomCapReached: 'AI_ROOM_CAP_REACHED',
   AlreadyInRoom: 'ALREADY_IN_ROOM',
   RoomNotFound: 'ROOM_NOT_FOUND',
   RoomNotAvailable: 'ROOM_NOT_AVAILABLE',

@@ -197,7 +197,7 @@ describe('LobbyScreen', () => {
     expect(createAIRoom).toHaveBeenCalledTimes(2)
   })
 
-  it('disables Play vs AI when room cap is reached and shows loading state when creating', () => {
+  it('keeps Play vs AI enabled when PvP room cap is reached and disables while creating AI match', () => {
     const { rerender } = render(
       <SessionContext.Provider value={defaultMockSession}>
         <LobbyContext.Provider
@@ -208,7 +208,9 @@ describe('LobbyScreen', () => {
       </SessionContext.Provider>,
     )
 
-    expect(screen.getByRole('button', { name: /Play vs AI/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Create Game/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Play vs AI/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Start Solo Match vs AI/i })).toBeEnabled()
 
     rerender(
       <SessionContext.Provider value={defaultMockSession}>

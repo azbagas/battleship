@@ -129,6 +129,7 @@ const (
 	ErrCodeSessionAlreadyActive = "SESSION_ALREADY_ACTIVE"
 	ErrCodeBadRequest           = "BAD_REQUEST"
 	ErrCodeRoomCapReached       = "ROOM_CAP_REACHED"
+	ErrCodeAIRoomCapReached     = "AI_ROOM_CAP_REACHED"
 	ErrCodeAlreadyInRoom        = "ALREADY_IN_ROOM"
 	ErrCodeRoomNotFound         = "ROOM_NOT_FOUND"
 	ErrCodeRoomNotAvailable     = "ROOM_NOT_AVAILABLE"
