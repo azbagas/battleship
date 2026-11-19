@@ -21,6 +21,11 @@ services:
       timeout: 3s
       retries: 3
       start_period: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
 
   frontend:
     build:
@@ -32,6 +37,11 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
 
 volumes:
   battleship_data:
