@@ -19,7 +19,8 @@ type GameRecord struct {
 	WinnerSlot  *int      `json:"winnerSlot,omitempty"` // 1 (host), 2 (guest), or nil (abandoned)
 	EndReason   string    `json:"endReason"`           // "all_sunk", "forfeit", "disconnect_timeout", "abandoned"
 	TotalShots  int       `json:"totalShots"`
-	ShotLog     string    `json:"shotLog"`              // JSON serialized array of shot records
+	ShotLog     string    `json:"shotLog"` // JSON serialized array of shot records
+	IsAI        bool      `json:"isAi"`
 }
 
 // Store defines persistence operations for completed matches.
@@ -67,13 +68,52 @@ func initSchema(db *sql.DB) error {
 		winner_slot INTEGER,
 		end_reason TEXT NOT NULL,
 		total_shots INTEGER NOT NULL,
-		shot_log TEXT NOT NULL
+		shot_log TEXT NOT NULL,
+		is_ai INTEGER NOT NULL DEFAULT 0
 	);`
-	_, err := db.Exec(schema)
-	if err != nil {
+	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create games table: %w", err)
 	}
+
+	hasIsAI, err := columnExists(db, "games", "is_ai")
+	if err != nil {
+		return err
+	}
+	if !hasIsAI {
+		if _, err := db.Exec(`ALTER TABLE games ADD COLUMN is_ai INTEGER NOT NULL DEFAULT 0;`); err != nil {
+			return fmt.Errorf("add is_ai column to games table: %w", err)
+		}
+	}
 	return nil
+}
+
+func columnExists(db *sql.DB, tableName, colName string) (bool, error) {
+	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s);`, tableName))
+	if err != nil {
+		return false, fmt.Errorf("inspect %s table schema: %w", tableName, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var (
+		cid       int
+		name      string
+		colType   string
+		notNull   int
+		dfltValue sql.NullString
+		pk        int
+	)
+	for rows.Next() {
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			return false, fmt.Errorf("scan %s table_info: %w", tableName, err)
+		}
+		if name == colName {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("iterate %s table_info: %w", tableName, err)
+	}
+	return false, nil
 }
 
 // SaveGame inserts a single finished game record into the games table.
@@ -85,9 +125,14 @@ func (s *SQLiteStore) SaveGame(ctx context.Context, record *GameRecord) error {
 		return fmt.Errorf("game id cannot be empty")
 	}
 
+	isAI := 0
+	if record.IsAI {
+		isAI = 1
+	}
+
 	query := `
-	INSERT INTO games (id, started_at, ended_at, player1_name, player2_name, winner_slot, end_reason, total_shots, shot_log)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+	INSERT INTO games (id, started_at, ended_at, player1_name, player2_name, winner_slot, end_reason, total_shots, shot_log, is_ai)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 	`
 	_, err := s.db.ExecContext(ctx, query,
 		record.ID,
@@ -99,6 +144,7 @@ func (s *SQLiteStore) SaveGame(ctx context.Context, record *GameRecord) error {
 		record.EndReason,
 		record.TotalShots,
 		record.ShotLog,
+		isAI,
 	)
 	if err != nil {
 		return fmt.Errorf("insert game record %q: %w", record.ID, err)
@@ -109,7 +155,7 @@ func (s *SQLiteStore) SaveGame(ctx context.Context, record *GameRecord) error {
 // GetGame retrieves a completed match record by game ID.
 func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*GameRecord, error) {
 	query := `
-	SELECT id, started_at, ended_at, player1_name, player2_name, winner_slot, end_reason, total_shots, shot_log
+	SELECT id, started_at, ended_at, player1_name, player2_name, winner_slot, end_reason, total_shots, shot_log, is_ai
 	FROM games
 	WHERE id = ?;
 	`
@@ -120,6 +166,7 @@ func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*GameRecord, erro
 		winnerSlot sql.NullInt64
 		startedAt  time.Time
 		endedAt    time.Time
+		isAIInt    int
 	)
 
 	err := row.Scan(
@@ -132,6 +179,7 @@ func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*GameRecord, erro
 		&rec.EndReason,
 		&rec.TotalShots,
 		&rec.ShotLog,
+		&isAIInt,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -142,6 +190,7 @@ func (s *SQLiteStore) GetGame(ctx context.Context, id string) (*GameRecord, erro
 
 	rec.StartedAt = startedAt.UTC()
 	rec.EndedAt = endedAt.UTC()
+	rec.IsAI = isAIInt != 0
 	if winnerSlot.Valid {
 		ws := int(winnerSlot.Int64)
 		rec.WinnerSlot = &ws

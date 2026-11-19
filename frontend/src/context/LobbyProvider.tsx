@@ -51,6 +51,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   const [maxRooms, setMaxRooms] = useState<number>(10)
   const [activeRoom, setActiveRoom] = useState<RoomStatePayload | null>(null)
   const [isCreating, setIsCreating] = useState<boolean>(false)
+  const [isCreatingAI, setIsCreatingAI] = useState<boolean>(false)
   const [joiningRoomId, setJoiningRoomId] = useState<string | null>(null)
   const [isCancelling, setIsCancelling] = useState<boolean>(false)
   const [lobbyError, setLobbyError] = useState<string | null>(null)
@@ -284,6 +285,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       }
       hydrateFromRoomState(payload, session.player?.playerId)
       setIsCreating(false)
+      setIsCreatingAI(false)
       setJoiningRoomId(null)
       setIsLeavingRoom(false)
       setLobbyError(null)
@@ -409,6 +411,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
 
     const unsubError = client.onError((err: ErrorPayload) => {
       setIsCreating(false)
+      setIsCreatingAI(false)
       setJoiningRoomId(null)
       setIsCancelling(false)
       setIsTogglingReady(false)
@@ -446,6 +449,12 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     setIsCreating(true)
     setLobbyError(null)
     client.send('lobby.create', {})
+  }, [client])
+
+  const createAIRoom = useCallback(() => {
+    setIsCreatingAI(true)
+    setLobbyError(null)
+    client.send('lobby.createAI', {})
   }, [client])
 
   const joinRoom = useCallback(
@@ -543,11 +552,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       maxRooms,
       activeRoom,
       isCreating,
+      isCreatingAI,
       joiningRoomId,
       isCancelling,
       lobbyError,
       isRoomCapReached,
       createRoom,
+      createAIRoom,
       joinRoom,
       cancelRoom,
       clearLobbyError,
@@ -587,11 +598,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       maxRooms,
       activeRoom,
       isCreating,
+      isCreatingAI,
       joiningRoomId,
       isCancelling,
       lobbyError,
       isRoomCapReached,
       createRoom,
+      createAIRoom,
       joinRoom,
       cancelRoom,
       clearLobbyError,

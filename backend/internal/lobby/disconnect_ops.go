@@ -139,14 +139,30 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 		m.mu.Unlock()
 
 	case PhasePlacement, PhaseBattle:
+		room.stopMatchTimers()
+
+		if room.IsAI {
+			room.Phase = PhaseFinished
+			room.WinnerPlayerID = AIPlayerID
+			room.EndReason = endReasonDisconnectTimeout
+			m.recordGameLocked(room)
+			delete(m.rooms, roomID)
+			_ = m.registry.ClearCurrentRoom(playerID)
+			totalRooms := m.activeRoomsCountLocked()
+			subscribers := m.subscriberListLocked()
+			m.mu.Unlock()
+
+			slog.Info("AI match ended via player disconnect timeout", "roomId", roomID, "playerId", playerID, "totalShots", len(room.ShotLog))
+			m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
+			return
+		}
+
 		opponentID := room.GuestPlayerID
 		opponentRole := "guest"
 		if !isHost {
 			opponentID = room.HostPlayerID
 			opponentRole = "host"
 		}
-
-		room.stopMatchTimers()
 
 		opp, oppOk := m.registry.GetByID(opponentID)
 		oppDisconnected := !oppOk || opp.ConnectionState == StateDisconnected

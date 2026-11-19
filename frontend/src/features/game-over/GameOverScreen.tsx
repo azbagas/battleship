@@ -33,6 +33,7 @@ export const GameOverScreen: React.FC = () => {
   const totalShots = gameOverResult?.totalShots ?? 0
 
   const isNormalEnd = gameOverReason === 'all_sunk'
+  const isAIMatch = Boolean(activeRoom?.isAi)
 
   return (
     <div
@@ -164,7 +165,9 @@ export const GameOverScreen: React.FC = () => {
               <span className="text-slate-400 uppercase tracking-wider font-bold">
                 Combat Rematch
               </span>
-              <span className="text-[10px] text-cyan-400">Mutual Acceptance Required</span>
+              <span className="text-[10px] text-cyan-400">
+                {isAIMatch ? 'Instant Solo Restart' : 'Mutual Acceptance Required'}
+              </span>
             </div>
 
             {rematchStatus === 'idle' && (
@@ -173,7 +176,7 @@ export const GameOverScreen: React.FC = () => {
                 onClick={acceptRematch}
                 className="w-full py-3 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white font-mono font-bold uppercase tracking-wider text-sm shadow-lg shadow-cyan-950/40 transition-all focus:outline-none focus:ring-2 focus:ring-cyan-400"
               >
-                Request Rematch
+                {isAIMatch ? 'Rematch AI' : 'Request Rematch'}
               </button>
             )}
 

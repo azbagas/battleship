@@ -1,9 +1,13 @@
 package lobby
 
-import "log/slog"
+import (
+	"log/slog"
+
+	"github.com/azbagas/battleship/backend/internal/game"
+)
 
 // AcceptRematch registers a player's acceptance of a rematch offer.
-// If both players mutually accept, the room restarts directly into PhasePlacement with re-randomized first turn on battle start.
+// If both players mutually accept (or immediately in AI games), the room restarts directly into PhasePlacement with re-randomized first turn on battle start.
 func (m *LobbyManager) AcceptRematch(playerID string) error {
 	m.mu.Lock()
 	room, err := m.getPlayerRoomLocked(playerID)
@@ -28,30 +32,35 @@ func (m *LobbyManager) AcceptRematch(playerID string) error {
 		return ErrNotInRoom
 	}
 
-	if opponentID == "" {
-		m.mu.Unlock()
-		return ErrOpponentNotPresent
-	}
-
-	// Opponent must still be attached to this room and connected
-	oppRoom, err := m.registry.GetPlayerRoom(opponentID)
-	if err != nil || oppRoom != room.ID {
-		m.mu.Unlock()
-		return ErrOpponentNotPresent
-	}
-	opp, oppOk := m.registry.GetByID(opponentID)
-	if !oppOk || opp.ConnectionState == StateDisconnected {
-		m.mu.Unlock()
-		return ErrOpponentNotPresent
-	}
-
-	if role == "host" {
+	if room.IsAI {
 		room.HostRematch = true
-	} else {
 		room.GuestRematch = true
+	} else {
+		if opponentID == "" {
+			m.mu.Unlock()
+			return ErrOpponentNotPresent
+		}
+
+		// Opponent must still be attached to this room and connected
+		oppRoom, err := m.registry.GetPlayerRoom(opponentID)
+		if err != nil || oppRoom != room.ID {
+			m.mu.Unlock()
+			return ErrOpponentNotPresent
+		}
+		opp, oppOk := m.registry.GetByID(opponentID)
+		if !oppOk || opp.ConnectionState == StateDisconnected {
+			m.mu.Unlock()
+			return ErrOpponentNotPresent
+		}
+
+		if role == "host" {
+			room.HostRematch = true
+		} else {
+			room.GuestRematch = true
+		}
 	}
 
-	slog.Info("rematch offer accepted by player", "roomId", room.ID, "playerId", playerID, "hostRematch", room.HostRematch, "guestRematch", room.GuestRematch)
+	slog.Info("rematch offer accepted by player", "roomId", room.ID, "playerId", playerID, "hostRematch", room.HostRematch, "guestRematch", room.GuestRematch, "isAi", room.IsAI)
 
 	if !(room.HostRematch && room.GuestRematch) {
 		m.mu.Unlock()
@@ -65,6 +74,10 @@ func (m *LobbyManager) AcceptRematch(playerID string) error {
 	room.GuestFleet = nil
 	room.HostFleetConfirmed = false
 	room.GuestFleetConfirmed = false
+	if room.IsAI {
+		room.GuestFleet = game.GenerateRandomFleet(m.rngOrCrypto())
+		room.GuestFleetConfirmed = true
+	}
 	room.HostBoard = nil
 	room.GuestBoard = nil
 	room.ShotLog = make([]ShotRecord, 0)

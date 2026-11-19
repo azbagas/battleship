@@ -2288,3 +2288,88 @@ func TestWSSender_SlowConsumerOutboxOverflowClosesWithoutBlocking(t *testing.T) 
 		t.Fatal("Send blocked on full outbox instead of dropping slow consumer immediately")
 	}
 }
+
+func TestWebSocket_CreateAIRoomAndBattleTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _, _ := setupTestServerWithHandlerOpts(
+		t,
+		[]HandlerOption{WithRateLimit(100, 100)},
+		lobby.WithAITurnDelay(10*time.Millisecond),
+	)
+
+	conn, helloOK, _ := connectAndHandshake(t, ctx, server.URL, "Solo Ace", "")
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
+
+	// 1. Send lobby.createAI
+	req, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: map[string]any{}})
+	if err := conn.Write(ctx, websocket.MessageText, req); err != nil {
+		t.Fatalf("write lobby.createAI: %v", err)
+	}
+
+	msgType, payload := readEnvelope(t, ctx, conn)
+	if msgType != TypeRoomState {
+		t.Fatalf("expected %s, got %s (%s)", TypeRoomState, msgType, string(payload))
+	}
+
+	var state lobby.RoomStateView
+	if err := json.Unmarshal(payload, &state); err != nil {
+		t.Fatalf("unmarshal room.state: %v", err)
+	}
+	if !state.IsAI || state.Phase != lobby.PhasePlacement || !state.OpponentConfirmed {
+		t.Fatalf("unexpected AI room state: %+v", state)
+	}
+	if state.OpponentName != lobby.AIDisplayName {
+		t.Fatalf("expected opponentName %q, got %q", lobby.AIDisplayName, state.OpponentName)
+	}
+
+	// 2. Submit valid human fleet -> transitions to battle
+	ships := []game.PlacedShip{
+		{Type: game.ShipCarrier, Origin: game.Coord{X: 0, Y: 0}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipBattleship, Origin: game.Coord{X: 0, Y: 1}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipCruiser, Origin: game.Coord{X: 0, Y: 2}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipSubmarine, Origin: game.Coord{X: 0, Y: 3}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipDestroyer, Origin: game.Coord{X: 0, Y: 4}, Orientation: game.OrientationHorizontal},
+	}
+	submitMsg, _ := json.Marshal(OutboundMessage{
+		Type:    TypePlacementSubmit,
+		Payload: PlacementSubmitPayload{Ships: ships},
+	})
+	if err := conn.Write(ctx, websocket.MessageText, submitMsg); err != nil {
+		t.Fatalf("write placement.submit: %v", err)
+	}
+
+	var firstPlayerID string
+	for firstPlayerID == "" {
+		mt, pl := readEnvelope(t, ctx, conn)
+		if mt == TypeBattleStart {
+			var bs BattleStartPayload
+			_ = json.Unmarshal(pl, &bs)
+			firstPlayerID = bs.FirstPlayerID
+		}
+	}
+
+	// If human goes first, fire one shot so AI gets a turn and fires back
+	if firstPlayerID == helloOK.PlayerID {
+		fireMsg, _ := json.Marshal(OutboundMessage{
+			Type:    TypeBattleFire,
+			Payload: BattleFirePayload{Cell: game.Coord{X: 0, Y: 0}},
+		})
+		if err := conn.Write(ctx, websocket.MessageText, fireMsg); err != nil {
+			t.Fatalf("write battle.fire: %v", err)
+		}
+	}
+
+	// Expect an AI shot result over WebSocket within timeout
+	for {
+		mt, pl := readEnvelope(t, ctx, conn)
+		if mt == TypeBattleShotResult {
+			var sr BattleShotResultPayload
+			_ = json.Unmarshal(pl, &sr)
+			if sr.By == lobby.AIPlayerID {
+				break
+			}
+		}
+	}
+}

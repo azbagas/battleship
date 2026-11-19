@@ -44,6 +44,9 @@ func (m *LobbyManager) initBattleLocked(room *Room) (string, time.Time, RoomStat
 	firstPlayerID := game.ChooseFirstPlayer(room.HostPlayerID, room.GuestPlayerID, m.rngOrCrypto())
 	room.TurnPlayerID = firstPlayerID
 	turnDeadline := m.scheduleTurnTimerLocked(room)
+	if room.IsAI && firstPlayerID == AIPlayerID {
+		m.scheduleAITurnLocked(room)
+	}
 
 	hostView := m.buildRoomStateViewLocked(room, "host")
 	guestView := m.buildRoomStateViewLocked(room, "guest")
@@ -211,6 +214,9 @@ func (m *LobbyManager) executeShotLocked(
 		room.TurnPlayerID = opponentID
 		dispatch.nextTurnID = opponentID
 		dispatch.nextDeadline = m.scheduleTurnTimerLocked(room)
+		if room.IsAI && opponentID == AIPlayerID {
+			m.scheduleAITurnLocked(room)
+		}
 	}
 
 	dispatch.hostView = m.buildRoomStateViewLocked(room, "host")

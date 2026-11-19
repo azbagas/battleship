@@ -7,8 +7,14 @@ import (
 )
 
 const (
-	placementTimeout = 60 * time.Second
-	turnTimeout      = 30 * time.Second
+	placementTimeout   = 60 * time.Second
+	turnTimeout        = 30 * time.Second
+	defaultAITurnDelay = 800 * time.Millisecond
+
+	// AIPlayerID is the virtual player identifier assigned to the server-side AI opponent.
+	AIPlayerID = "ai_opponent"
+	// AIDisplayName is the public display name shown for the AI opponent.
+	AIDisplayName = "AI Opponent"
 
 	endReasonAllSunk           = "all_sunk"
 	endReasonForfeit           = "forfeit"
@@ -30,6 +36,7 @@ const (
 // Room represents an in-memory game room.
 type Room struct {
 	ID                      string
+	IsAI                    bool
 	HostPlayerID            string
 	GuestPlayerID           string
 	Phase                   RoomPhase
@@ -52,6 +59,7 @@ type Room struct {
 	TurnPlayerID            string
 	TurnDeadline            time.Time
 	TurnTimer               Timer
+	AITurnTimer             Timer
 	ShotLog                 []ShotRecord
 	WinnerPlayerID          string
 	EndReason               string
@@ -82,7 +90,7 @@ func (r *Room) stopDisconnectTimers() {
 	r.GuestDisconnectDeadline = time.Time{}
 }
 
-// stopMatchTimers stops active placement and turn timers.
+// stopMatchTimers stops active placement, turn, and AI thinking timers.
 func (r *Room) stopMatchTimers() {
 	if r.PlacementTimer != nil {
 		r.PlacementTimer.Stop()
@@ -91,6 +99,10 @@ func (r *Room) stopMatchTimers() {
 	if r.TurnTimer != nil {
 		r.TurnTimer.Stop()
 		r.TurnTimer = nil
+	}
+	if r.AITurnTimer != nil {
+		r.AITurnTimer.Stop()
+		r.AITurnTimer = nil
 	}
 }
 
@@ -146,6 +158,7 @@ type RoomReadyStateView struct {
 // RoomStateView is sent to players upon entering or updating a room.
 type RoomStateView struct {
 	RoomID                 string                 `json:"roomId"`
+	IsAI                   bool                   `json:"isAi,omitempty"`
 	Phase                  RoomPhase              `json:"phase"`
 	Role                   string                 `json:"role"` // "host" or "guest"
 	OpponentName           string                 `json:"opponentName,omitempty"`

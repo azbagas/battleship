@@ -321,6 +321,10 @@ func (h *Handler) dispatchMessage(sender *wsSender, playerID string, inbound Inb
 		if _, err := h.lobby.CreateRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)
 		}
+	case TypeLobbyCreateAI:
+		if _, err := h.lobby.CreateAIRoom(playerID); err != nil {
+			h.handleLobbyError(sender, playerID, inbound.Type, err)
+		}
 	case TypeLobbyCancel:
 		if err := h.lobby.CancelRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)

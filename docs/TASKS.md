@@ -4,18 +4,23 @@
      Tag tasks with feature IDs. Each task has a "Done when" line. -->
 
 ## Current focus
-In progress: none (v1 + frontend/backend refactors complete)
+In progress: none (v1.1 F-09 Single-Player AI Opponent complete)
 
 Blocked: nothing
 
 Known issues: none
 
-Next up: v1.1 planning (Single-player AI opponent & Match history/replay UI per PRD)
+Next up: v1.1 Match history & replay UI per PRD
 
 <!-- Update this block at the end of every session. If it passes ~15 lines, move it to STATUS.md. -->
 
 ## v1.1
-> _Add new feature groups here AFTER [PRD.md](PRD.md) has been updated and approved._
+- [x] **AI-01 [F-09]** Pure Hunt & Target AI engine (`backend/internal/game/ai.go`, `ai_test.go`). **Done when:** `NextAIShot` selects checkerboard-parity hunt cells, probes orthogonal/collinear target cells on unsunk hits without peeking at enemy ships, handles adjacent/touching ships, and `go test -race ./internal/game/...` passes.
+- [x] **AI-02 [F-09]** SQLite `is_ai` schema & migration (`backend/internal/store/store.go`, `store_test.go`). **Done when:** `GameRecord` persists `is_ai` (`INTEGER NOT NULL DEFAULT 0`), upgrades legacy DBs cleanly via `initSchema`, and `go test -race ./internal/store/...` passes.
+- [x] **AI-03 [F-09]** Lobby AI room lifecycle (`backend/internal/lobby/ai_ops.go`, `room.go`, `manager.go`, `battle_ops.go`, `ready_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `persistence.go`, `ai_ops_test.go`). **Done when:** `CreateAIRoom` starts in `PhasePlacement` with pre-locked AI fleet, 800 ms AI turn delay works via injectable `Clock`, instant rematch/forfeit/disconnect timeout/cleanup & `IsAI` persistence all pass `go test -race ./internal/lobby/...`.
+- [x] **AI-04 [F-09]** WebSocket `lobby.createAI` handler & protocol (`backend/internal/ws/protocol.go`, `handler.go`, `handler_test.go`). **Done when:** `lobby.createAI` creates an AI room, respects cap/already-in-room errors, and `go test -race ./...` + `golangci-lint run` + `go build ./cmd/server` pass.
+- [x] **AI-05 [F-09]** Frontend "Play vs AI" UI & state (`frontend/src/types/protocol.ts`, `LobbyContext.ts`, `LobbyProvider.tsx`, `LobbyScreen.tsx`, tests). **Done when:** Lobby header & empty-state render "Play vs AI", cap/loading states work, all Vitest tests, ESLint, and `npm run build` pass.
+- [x] **AI-06 [F-09]** Playwright E2E AI match test & documentation sync (`frontend/e2e/ai-match.spec.ts`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md`, `docs/TASKS.md`). **Done when:** Full AI E2E flow (play, AI counter-shot, refresh restore, forfeit/rematch) passes `npm run test:e2e` and docs match implementation.
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.
@@ -30,6 +35,7 @@ Next up: v1.1 planning (Single-player AI opponent & Match history/replay UI per 
 - 2026-11-17: Security hardening pass: gated `X-Real-IP`/`X-Forwarded-For` extraction behind `TRUST_PROXY`, added per-IP handshake rate limiting, added TTL/cap eviction for disconnected roomless sessions in `SessionRegistry`, replaced `http.Server.WriteTimeout` with `ReadHeaderTimeout` and added bounded async outbox + 5s write timeouts in `wsSender`, switched fallback game RNG to `crypto/rand`, prevented mid-room display name updates on reconnect, and hardened Docker/Nginx configs (non-root user, `.dockerignore` for `.env`/`*.db*`, `X-Forwarded-For` overwrite, and CSP/security headers).
 - 2026-11-17: Refactored Go backend (`B-01`–`B-05`) with zero behavior change: deduplicated `internal/game/board.go` (`isShipSunk`, `validateFleetShips`), split `internal/lobby/manager.go` (2,317 lines) into feature-scoped files (`lobby_ops.go`, `ready_ops.go`, `placement_ops.go`, `battle_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `persistence.go`) with typed `events.go` payloads (aliased in `ws/protocol.go`) and `Room` timer/role helpers, extracted `internal/ws/sender.go` and cleaned up `ws/handler.go`, and extracted `cmd/server/config.go`.
 - 2026-11-17: Fixed finished-room rematch cancellation (`ready_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `LobbyProvider.tsx`, `GameOverScreen.tsx`): `leaveFinishedLocked` and `HandleDisconnect` (`PhaseFinished`) now emit `rematch.cancelled` on normal `all_sunk` finishes even when no rematch offer is active yet, `RoomStateView` includes `rematchOfferedBy`/`rematchCancelReason` for reconnect hydration, `OPPONENT_NOT_PRESENT` cancels rematch state in `LobbyProvider`, and `GameOverScreen` renders `lobbyError` alerts.
+- 2026-11-19: Shipped F-09 Single-Player AI Opponent (`AI-01`–`AI-06`): server-side Hunt & Target AI (`internal/game/ai.go`) with checkerboard parity & axis-aligned targeting, virtual `ai_opponent` rooms starting directly in `PhasePlacement` (`lobby.createAI`) with 800 ms injectable-clock turn delay, instant solo rematch after `all_sunk`, SQLite `is_ai` migration, and "Play vs AI" CTAs in `LobbyScreen`.
 
 ## Archive
 <!-- Move finished version groups here as one-line summaries, e.g. "v1 shipped: F-01 to F-03." -->

@@ -77,6 +77,13 @@ func WithStore(s store.Store) Option {
 	}
 }
 
+// WithAITurnDelay sets the simulated thinking delay before the AI fires on its turn.
+func WithAITurnDelay(d time.Duration) Option {
+	return func(m *LobbyManager) {
+		m.aiTurnDelay = d
+	}
+}
+
 // LobbyManager coordinates public lobby state, room lifecycles, and broadcasts.
 type LobbyManager struct {
 	mu               sync.RWMutex
@@ -87,6 +94,7 @@ type LobbyManager struct {
 	clock            Clock
 	maxRooms         int
 	disconnectGrace  time.Duration
+	aiTurnDelay      time.Duration
 	rng              *mrand.Rand
 	store            store.Store
 }
@@ -101,6 +109,7 @@ func NewLobbyManager(registry *SessionRegistry, opts ...Option) *LobbyManager {
 		clock:            RealClock{},
 		maxRooms:         10,
 		disconnectGrace:  60 * time.Second,
+		aiTurnDelay:      defaultAITurnDelay,
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -174,6 +183,9 @@ func (m *LobbyManager) playerDisplayName(playerID, fallback string) string {
 	if playerID == "" {
 		return fallback
 	}
+	if playerID == AIPlayerID {
+		return AIDisplayName
+	}
 	if p, ok := m.registry.GetByID(playerID); ok && p.DisplayName != "" {
 		return p.DisplayName
 	}
@@ -204,6 +216,9 @@ func (m *LobbyManager) subscriberListLocked() []string {
 
 // send sends a typed payload to a specific player connection without holding m.mu.
 func (m *LobbyManager) send(playerID string, msgType string, payload any) {
+	if playerID == "" || playerID == AIPlayerID {
+		return
+	}
 	m.mu.RLock()
 	sender, ok := m.senders[playerID]
 	m.mu.RUnlock()
@@ -271,6 +286,7 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 
 	view := RoomStateView{
 		RoomID:         room.ID,
+		IsAI:           room.IsAI,
 		Phase:          room.Phase,
 		Role:           role,
 		OpponentName:   opponentName,

@@ -10,7 +10,7 @@ Online Battleship is built as a monorepo with a React + TypeScript single-page a
 | Layer | Choice | Why |
 |-------|--------|-----|
 | Language | TypeScript (Frontend), Go (Backend) | Type safety on the client; fast, simple concurrency and single-binary deployment on the server. |
-| Framework | React + Vite (Frontend), Go `net/http` + WebSocket library (`github.com/coder/websocket`) | Lightweight SPA setup driven by server messages (Zustand or React Context + reducer); minimal backend overhead with one goroutine per connection. |
+| Framework | React + Vite + `lucide-react` (Frontend), Go `net/http` + WebSocket library (`github.com/coder/websocket`) | Lightweight SPA setup driven by server messages (Zustand or React Context + reducer) with tree-shakeable icons; minimal backend overhead with one goroutine per connection. |
 | Database | SQLite via pure-Go driver (`modernc.org/sqlite`) | Zero-ops single-file persistence for finished game records without requiring CGO in Docker builds. |
 | Testing | Go `testing` (`-race`, injectable clock), Vitest + React Testing Library, Playwright | Exhaustive unit, timer, concurrency, and two-browser end-to-end verification. |
 | Hosting/Deploy | Docker Compose on a single VPS (Go backend container + Caddy/nginx reverse proxy) | Simple operations with TLS termination, static asset serving, and a mounted volume for the SQLite file. |
@@ -29,8 +29,8 @@ battleship/
 │       └── utils/       # Pure placement validation, coordinate notation, sanitization, roomParticipants
 ├── backend/             # Go module
 │   ├── cmd/server/      # main entrypoint, HTTP/WS server, config.go env loader, graceful shutdown
-│   ├── internal/game/   # pure game logic (board, ships, shots, win check, per-player views)
-│   ├── internal/lobby/  # session registry, Room timers, typed events, & phase ops (*_ops.go, persistence.go)
+│   ├── internal/game/   # pure game logic (board, ships, shots, win check, per-player views, Hunt & Target AI)
+│   ├── internal/lobby/  # session registry, Room timers, typed events, & phase ops (*_ops.go, ai_ops.go, persistence.go)
 │   ├── internal/ws/     # WebSocket transport, sender.go outbox, protocol aliases, rate/IP limits
 │   └── internal/store/  # SQLite persistence for completed games
 ├── docker-compose.yml   # Single-VPS deployment stack
@@ -41,8 +41,8 @@ battleship/
 ## Components & Responsibilities
 - **`frontend`:** Organized by feature module under `frontend/src/features/` (`home`, `lobby`, `ready-up`, `placement`, `battle`, `game-over`), backed by shared cross-screen primitives in `components/`, reusable hooks in `hooks/`, and pure helpers in `utils/`. `SessionProvider` and `LobbyProvider` (`context/`) persist `sessionToken` and `displayName` in `localStorage`, maintain the WebSocket connection with automatic backoff reconnection, and project server messages into UI state without computing authoritative game outcomes locally.
 - **`backend/cmd/server`:** Application entrypoint (`main.go`) and environment configuration loader (`config.go`). Parses runtime settings (port, allowed origins, SQLite path, payload/rate/IP limits, proxy trust), exposes `/healthz` and `/ws`, wires `store`, `lobby`, and `ws`, and handles `SIGTERM` for graceful shutdown.
-- **`backend/internal/game`:** Pure, deterministic game engine with zero I/O and no timers. Validates ship placements (10×10 bounds, 5-ship fleet, no overlaps, adjacent ships allowed), generates random fleets and partial auto-placements, resolves shots (miss, hit, sunk), selects random untargeted cells for timed-out turns, checks win conditions, and builds per-player board views so unrevealed opponent ships never leak.
-- **`backend/internal/lobby`:** Manages the in-memory session registry (`session.go`), `Room` models and timer lifecycle (`room.go`), typed outbound event payloads (`events.go`), SQLite match recording (`persistence.go`), and `LobbyManager` operations organized by feature/phase (`manager.go`, `lobby_ops.go`, `ready_ops.go`, `placement_ops.go`, `battle_ops.go`, `disconnect_ops.go`, `rematch_ops.go`). Owns room timers (60s placement, 30s turn, 60s disconnect grace) via an injectable `Clock` interface and serializes state mutations under `LobbyManager.mu`.
+- **`backend/internal/game`:** Pure, deterministic game engine with zero I/O and no timers. Validates ship placements (10×10 bounds, 5-ship fleet, no overlaps, adjacent ships allowed), generates random fleets and partial auto-placements, resolves shots (miss, hit, sunk), selects random untargeted cells for timed-out turns, runs fair Hunt & Target AI shot selection (`ai.go`) from outgoing shot history alone, checks win conditions, and builds per-player board views so unrevealed opponent ships never leak.
+- **`backend/internal/lobby`:** Manages the in-memory session registry (`session.go`), `Room` models and timer lifecycle (`room.go`), typed outbound event payloads (`events.go`), SQLite match recording (`persistence.go`), and `LobbyManager` operations organized by feature/phase (`manager.go`, `lobby_ops.go`, `ai_ops.go`, `ready_ops.go`, `placement_ops.go`, `battle_ops.go`, `disconnect_ops.go`, `rematch_ops.go`). Owns room timers (60s placement, 30s turn, 800ms AI turn delay, 60s disconnect grace) via an injectable `Clock` interface and serializes state mutations under `LobbyManager.mu`.
 - **`backend/internal/ws`:** Manages WebSocket upgrades, origin checks, opt-in proxy IP extraction (`TRUST_PROXY`), per-IP handshake rate limiting and concurrent connection caps (`ip_tracker.go`), ping/pong heartbeats (`handler.go`), per-connection message rate limits (`rate_limiter.go`), bounded non-blocking outbound queues with write timeouts (`sender.go`), and JSON envelope/payload aliases (`protocol.go`). Rejects a second concurrent connection attempting to use an already-connected `sessionToken`.
 - **`backend/internal/store`:** Initializes the SQLite schema and writes a single immutable record to the `games` table whenever a game concludes (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`).
 
@@ -60,12 +60,13 @@ battleship/
 
 #### `Room`
 - `roomId`: `string` — unique room identifier.
+- `isAI`: `bool` — marks single-player rooms against the server-side `ai_opponent`.
 - `hostPlayerId`: `string` — creator of the room.
-- `guestPlayerId`: `string | null` — joined opponent (`null` while waiting).
+- `guestPlayerId`: `string | null` — joined opponent (`"ai_opponent"` for AI rooms, `null` while waiting).
 - `phase`: `enum (waiting | ready-up | placement | battle | finished)` — lifecycle stage.
 - `hostReady` / `guestReady`: `bool` — ready-up flags during `ready-up` phase and rematch acceptance flags during `finished` phase.
 - `createdAt`: `timestamp` — used to sort waiting rooms oldest-first and show wait duration.
-- `timers`: room-owned handles for placement deadline (60s), turn deadline (30s), and per-player disconnect grace deadlines (60s).
+- `timers`: room-owned handles for placement deadline (60s), turn deadline (30s), AI turn thinking delay (800ms), and per-player disconnect grace deadlines (60s).
 
 #### `Game`
 - `boards`: `map[playerId]Board` — each player's 10×10 grid containing ship placements (Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroyer 2) and incoming shots received.
@@ -86,12 +87,13 @@ Written once per finished game (no personal data beyond self-chosen display name
 - `end_reason`: `TEXT NOT NULL` — one of `all_sunk`, `forfeit`, `disconnect_timeout`, `abandoned`.
 - `total_shots`: `INTEGER NOT NULL` — total shots fired in the match.
 - `shot_log`: `TEXT NOT NULL` — JSON array of ordered shots and results for future analytics/replay.
+- `is_ai`: `INTEGER NOT NULL DEFAULT 0` — `1` for single-player AI matches, `0` for PvP matches.
 
 ### WebSocket Protocol Summary
 All messages are JSON envelopes of the form `{ "type": string, "payload": object }` (full wire specification documented in `docs/PROTOCOL.md` during implementation):
 - **Client → Server:**
   - `hello` (`name`, optional `sessionToken`)
-  - `lobby.create`, `lobby.cancel`, `lobby.join` (`roomId`)
+  - `lobby.create`, `lobby.createAI`, `lobby.cancel`, `lobby.join` (`roomId`)
   - `placement.submit` (`ships`), `placement.ready`
   - `room.ready`, `room.unready`, `room.leave`
   - `battle.fire` (`cell`)

@@ -237,9 +237,14 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	_ = m.registry.ClearCurrentRoom(playerID)
 	m.lobbySubscribers[playerID] = struct{}{}
 
+	isAI := room.IsAI
+	if isAI {
+		delete(m.rooms, room.ID)
+	}
+
 	totalShots := len(room.ShotLog)
 	var opponentView RoomStateView
-	if opponentID != "" {
+	if opponentID != "" && !isAI {
 		opponentView = m.buildRoomStateViewLocked(room, opponentRole)
 	}
 
@@ -247,12 +252,12 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	subscribers := m.subscriberListLocked()
 	roomID := room.ID
 
-	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots)
+	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots, "isAi", isAI)
 	m.mu.Unlock()
 
 	m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
 
-	if opponentID != "" {
+	if opponentID != "" && !isAI {
 		m.send(opponentID, "game.over", GameOverPayload{
 			WinnerPlayerID: opponentID,
 			Reason:         endReasonForfeit,

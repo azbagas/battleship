@@ -638,5 +638,49 @@ describe('LobbyProvider', () => {
     expect(result.current.rematchStatus).toBe('cancelled')
     expect(result.current.rematchCancelReason).toBe('disconnected')
   })
+
+  it('sends lobby.createAI and resets isCreatingAI on room.state or error', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    expect(result.current.isCreatingAI).toBe(false)
+
+    act(() => {
+      result.current.createAIRoom()
+    })
+
+    expect(result.current.isCreatingAI).toBe(true)
+    expect(mockClient.send).toHaveBeenCalledWith('lobby.createAI', {})
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ai_1',
+        isAi: true,
+        phase: 'placement',
+        role: 'host',
+        opponentName: 'AI Opponent',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'ai_opponent', name: 'AI Opponent' },
+        opponentConfirmed: true,
+        createdAt: '2026-11-19T12:00:00Z',
+      })
+    })
+
+    expect(result.current.isCreatingAI).toBe(false)
+    expect(result.current.activeRoom?.isAi).toBe(true)
+    expect(result.current.isOpponentConfirmed).toBe(true)
+
+    act(() => {
+      result.current.createAIRoom()
+    })
+    expect(result.current.isCreatingAI).toBe(true)
+
+    act(() => {
+      errorHandlers.forEach((h) =>
+        h({ code: ErrorCode.RoomCapReached, message: 'maximum room capacity reached' }),
+      )
+    })
+    expect(result.current.isCreatingAI).toBe(false)
+  })
 })
 

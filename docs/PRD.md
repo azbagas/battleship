@@ -129,9 +129,8 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Hit, miss, and sunk markers use distinct shapes/symbols/patterns in addition to color, and core desktop interactions (cell selection, ship rotation, confirming) are keyboard accessible.
 - Opponent ship positions are never transmitted to a client until revealed by a sunk ship event or the end of the game.
 
-## Out of Scope (v1)
+## Out of Scope
 - Accounts, authentication, passwords, OAuth, or persistent player profiles.
-- Single-player mode or AI opponents.
 - Spectators.
 - In-game or lobby chat of any kind (free text or preset emotes/messages).
 - Rankings, ELO, leaderboards, skill-based matchmaking, or in-app match history/replay UI.
@@ -141,9 +140,25 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Multi-instance horizontal scaling and native mobile apps.
 
 ## Open Questions
-- None for v1. All initial product questions (timers, 10-room cap, single active tab per session, no ready-up timeout, no AFK forfeit on auto-shots) are resolved.
+- None. All v1 and v1.1 F-09 product questions (server-side single Hunt & Target AI, 800 ms delay, standard timers, 10-room cap, instant rematch after normal end, SQLite `is_ai` persistence) are resolved.
+
+## v1.1 Features
+
+### F-09 Single-Player AI Opponent
+**What:** Server-authoritative single-player mode allowing a solo player to launch a full Battleship match against a smart computer opponent directly from the public lobby.
+
+**User flow:**
+1. From the public lobby (either the header action bar or the empty-lobby state), the player clicks **Play vs AI**.
+2. The match skips waiting and ready-up and opens directly on the Fleet Placement screen against **AI Opponent**, whose fleet is already locked in.
+3. The player places and confirms their fleet (or lets the 60-second timer auto-place), then plays a standard turn-based battle (30-second turn timer, random first turn) where the AI fires back after a brief natural delay using Hunt & Target tactics.
+4. After a normal all-sunk finish, clicking **Rematch** immediately starts a fresh placement phase against the AI; clicking **Leave game** during placement or battle forfeits and returns the player to the lobby.
+
+**Done when:**
+- Clicking **Play vs AI** in the lobby starts a placement-phase room immediately (subject to the 10-room global cap and single-active-room rule) with the AI's fleet pre-confirmed and hidden from the client.
+- The AI uses fair Hunt & Target targeting (checkerboard hunting + following hits along ship axes) based solely on its own shot results, firing after a short (~800 ms) delay.
+- Standard 60s placement, 30s turn, and 60s reconnect grace timers work identically to PvP; refreshing restores the active AI match, and grace expiry ends it as `disconnect_timeout` with the AI winning.
+- Rematch after an `all_sunk` finish immediately begins a new placement phase with a re-randomized AI fleet, and every finished AI match is persisted to SQLite marked as an AI game.
 
 ## Later Versions
 ### v1.1 (Planned)
-- **Single-player AI opponent:** First priority after v1 so solo visitors can play immediately when the lobby is empty.
 - **Match history & replay UI:** Expose persisted match records and shot logs in the UI.

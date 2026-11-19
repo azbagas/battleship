@@ -21,11 +21,13 @@ export interface LobbyContextValue {
   maxRooms: number
   activeRoom: RoomStatePayload | null
   isCreating: boolean
+  isCreatingAI: boolean
   joiningRoomId: string | null
   isCancelling: boolean
   lobbyError: string | null
   isRoomCapReached: boolean
   createRoom: () => void
+  createAIRoom: () => void
   joinRoom: (roomId: string) => void
   cancelRoom: () => void
   clearLobbyError: () => void

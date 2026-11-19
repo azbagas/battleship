@@ -62,6 +62,7 @@ func (m *LobbyManager) recordGameLocked(room *Room) {
 		EndReason:   room.EndReason,
 		TotalShots:  len(room.ShotLog),
 		ShotLog:     string(shotLogBytes),
+		IsAI:        room.IsAI,
 	}
 
 	go func(rec *store.GameRecord) {

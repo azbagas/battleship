@@ -15,6 +15,7 @@ const (
 	TypeHelloOK                MessageType = "hello.ok"
 	TypeError                  MessageType = "error"
 	TypeLobbyCreate            MessageType = "lobby.create"
+	TypeLobbyCreateAI          MessageType = "lobby.createAI"
 	TypeLobbyCancel            MessageType = "lobby.cancel"
 	TypeLobbyJoin              MessageType = "lobby.join"
 	TypeLobbySnapshot          MessageType = "lobby.snapshot"

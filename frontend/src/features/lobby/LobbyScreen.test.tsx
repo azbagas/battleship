@@ -13,11 +13,13 @@ describe('LobbyScreen', () => {
     maxRooms: 10,
     activeRoom: null,
     isCreating: false,
+    isCreatingAI: false,
     joiningRoomId: null,
     isCancelling: false,
     lobbyError: null,
     isRoomCapReached: false,
     createRoom: vi.fn(),
+    createAIRoom: vi.fn(),
     joinRoom: vi.fn(),
     cancelRoom: vi.fn(),
     clearLobbyError: vi.fn(),
@@ -181,5 +183,40 @@ describe('LobbyScreen', () => {
     fireEvent.click(dismissBtn)
 
     expect(clearServerRestartNotice).toHaveBeenCalledTimes(1)
+  })
+
+  it('triggers createAIRoom when Play vs AI or empty-state solo button is clicked', () => {
+    const createAIRoom = vi.fn()
+    renderComponent({ createAIRoom, rooms: [] })
+
+    fireEvent.click(screen.getByRole('button', { name: /Play vs AI/i }))
+    expect(createAIRoom).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Start Solo Match vs AI/i }))
+    expect(createAIRoom).toHaveBeenCalledTimes(2)
+  })
+
+  it('disables Play vs AI when room cap is reached and shows loading state when creating', () => {
+    const { rerender } = render(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider
+          value={{ ...defaultMockLobby, totalRooms: 10, maxRooms: 10, isRoomCapReached: true }}
+        >
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.getByRole('button', { name: /Play vs AI/i })).toBeDisabled()
+
+    rerender(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider value={{ ...defaultMockLobby, isCreatingAI: true }}>
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.getAllByRole('button', { name: /Starting AI Match/i })[0]).toBeDisabled()
   })
 })

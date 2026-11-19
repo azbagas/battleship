@@ -44,11 +44,13 @@ describe('GameOverScreen', () => {
     maxRooms: 10,
     activeRoom: baseRoom,
     isCreating: false,
+    isCreatingAI: false,
     joiningRoomId: null,
     isCancelling: false,
     lobbyError: null,
     isRoomCapReached: false,
     createRoom: vi.fn(),
+    createAIRoom: vi.fn(),
     joinRoom: vi.fn(),
     cancelRoom: vi.fn(),
     clearLobbyError: vi.fn(),
@@ -269,6 +271,30 @@ describe('GameOverScreen', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /Dismiss alert/i }))
     expect(clearLobbyErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Instant Solo Restart copy and Rematch AI button for AI matches', () => {
+    const acceptRematchMock = vi.fn()
+    const lobby = createMockLobby({
+      activeRoom: {
+        roomId: 'r_ai_fin',
+        isAi: true,
+        phase: 'finished',
+        role: 'host',
+        host: { id: 'p_host', name: 'Admiral Nimitz' },
+        guest: { id: 'ai_opponent', name: 'AI Opponent' },
+        createdAt: new Date().toISOString(),
+        winnerPlayerId: 'p_host',
+        endReason: 'all_sunk',
+      },
+      acceptRematch: acceptRematchMock,
+    })
+    renderComponent(lobby)
+
+    expect(screen.getByText('Instant Solo Restart')).toBeInTheDocument()
+    const rematchBtn = screen.getByRole('button', { name: /Rematch AI/i })
+    fireEvent.click(rematchBtn)
+    expect(acceptRematchMock).toHaveBeenCalledTimes(1)
   })
 })
 

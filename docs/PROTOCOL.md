@@ -126,6 +126,15 @@ Opens a new waiting room. Rejects if player is already in a room or if the 10-ro
 }
 ```
 
+#### `lobby.createAI`
+Starts a single-player match against the server-side AI opponent (`"ai_opponent"` / `"AI Opponent"`). Skips `waiting` and `ready-up`, entering `placement` immediately with a pre-confirmed randomized AI fleet. Counts toward the 10-room global cap and rejects if the player is already in a room.
+```json
+{
+  "type": "lobby.createAI",
+  "payload": {}
+}
+```
+
 #### `lobby.cancel`
 Cancels the host's open waiting room.
 ```json

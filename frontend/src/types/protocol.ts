@@ -4,6 +4,7 @@ export type MessageType =
   | 'hello.ok'
   | 'error'
   | 'lobby.create'
+  | 'lobby.createAI'
   | 'lobby.cancel'
   | 'lobby.join'
   | 'lobby.snapshot'
@@ -194,6 +195,7 @@ export interface RematchCancelledPayload {
 
 export interface RoomStatePayload {
   roomId: string
+  isAi?: boolean
   phase: RoomPhase
   role: 'host' | 'guest'
   opponentName?: string

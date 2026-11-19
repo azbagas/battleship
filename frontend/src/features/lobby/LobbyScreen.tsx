@@ -1,4 +1,5 @@
 import React from 'react'
+import { Bot } from 'lucide-react'
 import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
@@ -12,8 +13,10 @@ export const LobbyScreen: React.FC = () => {
     maxRooms,
     isRoomCapReached,
     createRoom,
+    createAIRoom,
     joinRoom,
     isCreating,
+    isCreatingAI,
     joiningRoomId,
     lobbyError,
     clearLobbyError,
@@ -158,8 +161,8 @@ export const LobbyScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Section Header & Primary Action */}
-        <div className="flex items-center justify-between mb-4">
+        {/* Section Header & Primary Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-white tracking-wide uppercase">
               Waiting Rooms
@@ -169,59 +172,107 @@ export const LobbyScreen: React.FC = () => {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={createRoom}
-            disabled={isCreating || isRoomCapReached}
-            title={
-              isRoomCapReached
-                ? 'Maximum room capacity reached (10 rooms)'
-                : 'Host a new public room'
-            }
-            className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 disabled:opacity-50 disabled:hover:bg-cyan-600 disabled:cursor-not-allowed text-white font-medium text-xs transition shadow-lg shadow-cyan-950/40 flex items-center gap-2 cursor-pointer"
-          >
-            {isCreating ? (
-              <>
-                <svg
-                  className="animate-spin -ml-1 mr-1 h-3.5 w-3.5 text-white"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={createAIRoom}
+              disabled={isCreating || isCreatingAI || isRoomCapReached}
+              title={
+                isRoomCapReached
+                  ? 'Maximum room capacity reached (10 rooms)'
+                  : 'Start a single-player match against the AI'
+              }
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white font-medium text-xs transition shadow-lg shadow-emerald-950/40 flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            >
+              {isCreatingAI ? (
+                <>
+                  <svg
+                    className="animate-spin -ml-1 mr-1 h-3.5 w-3.5 text-white"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    />
+                  </svg>
+                  Starting AI Match...
+                </>
+              ) : (
+                <>
+                  <Bot className="w-4 h-4 text-white" aria-hidden="true" />
+                  Play vs AI
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={createRoom}
+              disabled={isCreating || isCreatingAI || isRoomCapReached}
+              title={
+                isRoomCapReached
+                  ? 'Maximum room capacity reached (10 rooms)'
+                  : 'Host a new public room'
+              }
+              className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 disabled:opacity-50 disabled:hover:bg-cyan-600 disabled:cursor-not-allowed text-white font-medium text-xs transition shadow-lg shadow-cyan-950/40 flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-400"
+            >
+              {isCreating ? (
+                <>
+                  <svg
+                    className="animate-spin -ml-1 mr-1 h-3.5 w-3.5 text-white"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    />
+                  </svg>
+                  Creating Sector...
+                </>
+              ) : (
+                <>
+                  <svg
+                    className="w-4 h-4 text-white"
+                    viewBox="0 0 24 24"
+                    fill="none"
                     stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  />
-                </svg>
-                Creating Sector...
-              </>
-            ) : (
-              <>
-                <svg
-                  className="w-4 h-4 text-white"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                Create Game
-              </>
-            )}
-          </button>
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  Create Game
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Room List or Empty State */}
@@ -252,16 +303,26 @@ export const LobbyScreen: React.FC = () => {
               No Active Waiting Rooms
             </h3>
             <p className="text-xs text-slate-400 max-w-sm mb-4 leading-relaxed">
-              All sectors are currently quiet. Create a waiting room to host a match and invite an opponent to join.
+              All sectors are currently quiet. Launch an instant solo match against the AI or open a waiting room for another commander.
             </p>
-            <button
-              type="button"
-              onClick={createRoom}
-              disabled={isCreating || isRoomCapReached}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 text-xs font-medium transition cursor-pointer disabled:opacity-50"
-            >
-              Create Waiting Room
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={createAIRoom}
+                disabled={isCreating || isCreatingAI || isRoomCapReached}
+                className="px-4 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              >
+                {isCreatingAI ? 'Starting AI Match...' : 'Start Solo Match vs AI'}
+              </button>
+              <button
+                type="button"
+                onClick={createRoom}
+                disabled={isCreating || isCreatingAI || isRoomCapReached}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-cyan-400"
+              >
+                Create Waiting Room
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
