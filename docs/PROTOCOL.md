@@ -263,7 +263,7 @@ Sent upon successful authentication.
 
 ### 6.2 Lobby Broadcasts
 #### `lobby.snapshot`
-Full list of open waiting rooms sent when entering the lobby.
+Full list of visible PvP rooms (open waiting rooms first, followed by occupied PvP rooms, each group sorted oldest first; solo AI matches are excluded) sent when entering the lobby.
 ```json
 {
   "type": "lobby.snapshot",
@@ -272,18 +272,26 @@ Full list of open waiting rooms sent when entering the lobby.
       {
         "id": "r_12345678",
         "hostName": "Admiral Nimitz",
+        "phase": "waiting",
         "createdAt": "2026-11-12T11:24:00Z"
+      },
+      {
+        "id": "r_87654321",
+        "hostName": "Captain Kirk",
+        "guestName": "Spock",
+        "phase": "battle",
+        "createdAt": "2026-11-12T11:20:00Z"
       }
     ],
-    "totalRooms": 1,
+    "totalRooms": 2,
     "maxRooms": 10,
-    "onlinePlayers": 2
+    "onlinePlayers": 4
   }
 }
 ```
 
 #### `lobby.update`
-Real-time differential update when a waiting room is created, joined, cancelled, or closed, or when the connected online player count changes (`action: "presence"`).
+Real-time differential update when a PvP room is created or transitions phase (`action: "upsert"`), when a room is deleted (`action: "remove"`), or when the connected online player count changes (`action: "presence"`).
 ```json
 {
   "type": "lobby.update",
@@ -292,6 +300,8 @@ Real-time differential update when a waiting room is created, joined, cancelled,
     "room": {
       "id": "r_12345678",
       "hostName": "Admiral Nimitz",
+      "guestName": "Commander Halsey",
+      "phase": "ready-up",
       "createdAt": "2026-11-12T11:24:00Z"
     },
     "roomId": "r_12345678",

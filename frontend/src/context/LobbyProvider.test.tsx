@@ -174,6 +174,57 @@ describe('LobbyProvider', () => {
     expect(result.current.onlinePlayers).toBe(2)
   })
 
+  it('sorts open waiting rooms above occupied rooms and updates phase in place on upsert', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const snapshotHandler = messageHandlers.get('lobby.snapshot')
+    const updateHandler = messageHandlers.get('lobby.update')
+
+    const occupiedOld: WaitingRoomView = {
+      id: 'r_occ',
+      hostName: 'Alice',
+      guestName: 'Bob',
+      phase: 'battle',
+      createdAt: '2026-11-09T10:00:00Z',
+    }
+    const openNewer: WaitingRoomView = {
+      id: 'r_open',
+      hostName: 'Carol',
+      phase: 'waiting',
+      createdAt: '2026-11-09T10:05:00Z',
+    }
+
+    act(() => {
+      snapshotHandler!({
+        rooms: [occupiedOld, openNewer],
+        totalRooms: 2,
+        maxRooms: 10,
+      } as LobbySnapshotPayload)
+    })
+
+    // Open room appears first even though occupied room was created earlier
+    expect(result.current.rooms.map((r) => r.id)).toEqual(['r_open', 'r_occ'])
+
+    // When r_open is joined (upsert with phase ready-up), it stays visible and sorts by createdAt among occupied
+    const openNowReadyUp: WaitingRoomView = {
+      id: 'r_open',
+      hostName: 'Carol',
+      guestName: 'Dave',
+      phase: 'ready-up',
+      createdAt: '2026-11-09T10:05:00Z',
+    }
+    act(() => {
+      updateHandler!({
+        action: 'upsert',
+        room: openNowReadyUp,
+        totalRooms: 2,
+        maxRooms: 10,
+      } as LobbyUpdatePayload)
+    })
+
+    expect(result.current.rooms).toEqual([occupiedOld, openNowReadyUp])
+  })
+
   it('indicates when room cap is reached', () => {
     const { result } = renderHook(() => useLobby(), { wrapper })
     const snapshotHandler = messageHandlers.get('lobby.snapshot')

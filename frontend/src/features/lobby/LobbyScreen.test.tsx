@@ -93,7 +93,7 @@ describe('LobbyScreen', () => {
     renderComponent({ rooms: [] })
 
     expect(screen.getByTestId('lobby-empty-state')).toBeInTheDocument()
-    expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+    expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
     expect(screen.getByText('Admiral Nimitz')).toBeInTheDocument()
   })
 
@@ -260,5 +260,78 @@ describe('LobbyScreen', () => {
     expect(lobbyCard).toHaveTextContent('Admiral Nimitz')
     expect(lobbyCard).toContainElement(screen.getByRole('button', { name: 'Change Name' }))
     expect(lobbyCard).toContainElement(screen.getByTestId('online-player-count'))
+  })
+
+  it('renders occupied PvP rooms as disabled with Host vs Guest, phase badge, 2/2 players, and Full button', () => {
+    const joinRoom = vi.fn()
+    const rooms: WaitingRoomView[] = [
+      {
+        id: 'r_open',
+        hostName: 'OpenHost',
+        phase: 'waiting',
+        createdAt: new Date(Date.now() - 10000).toISOString(),
+      },
+      {
+        id: 'r_ready',
+        hostName: 'Alice',
+        guestName: 'Bob',
+        phase: 'ready-up',
+        createdAt: new Date(Date.now() - 20000).toISOString(),
+      },
+      {
+        id: 'r_placement',
+        hostName: 'Carol',
+        guestName: 'Dave',
+        phase: 'placement',
+        createdAt: new Date(Date.now() - 30000).toISOString(),
+      },
+      {
+        id: 'r_battle',
+        hostName: 'Eve',
+        guestName: 'Frank',
+        phase: 'battle',
+        createdAt: new Date(Date.now() - 40000).toISOString(),
+      },
+      {
+        id: 'r_finished',
+        hostName: 'Grace',
+        guestName: 'Heidi',
+        phase: 'finished',
+        createdAt: new Date(Date.now() - 50000).toISOString(),
+      },
+    ]
+
+    renderComponent({ rooms, totalRooms: 5, joinRoom })
+
+    expect(screen.getByText('Game Rooms')).toBeInTheDocument()
+    expect(screen.getByText('OPEN')).toBeInTheDocument()
+    expect(screen.getByText('READY UP')).toBeInTheDocument()
+    expect(screen.getAllByText('IN GAME')).toHaveLength(2)
+    expect(screen.getByText('FINISHED')).toBeInTheDocument()
+
+    expect(screen.getByText('Alice vs Bob')).toBeInTheDocument()
+    expect(screen.getByText('Carol vs Dave')).toBeInTheDocument()
+    expect(screen.getByText('Eve vs Frank')).toBeInTheDocument()
+    expect(screen.getByText('Grace vs Heidi')).toBeInTheDocument()
+    expect(screen.getAllByText('2/2 players')).toHaveLength(4)
+
+    // Only the open room has a wait timer
+    expect(screen.getByTestId('wait-duration-r_open')).toBeInTheDocument()
+    expect(screen.queryByTestId('wait-duration-r_ready')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('wait-duration-r_battle')).not.toBeInTheDocument()
+
+    const fullButtons = screen.getAllByRole('button', { name: 'Full' })
+    expect(fullButtons).toHaveLength(4)
+    for (const btn of fullButtons) {
+      expect(btn).toBeDisabled()
+      fireEvent.click(btn)
+    }
+
+    // Clicking disabled Full buttons never triggers joinRoom
+    expect(joinRoom).not.toHaveBeenCalled()
+
+    // Open room Join button still works
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    expect(joinRoom).toHaveBeenCalledWith('r_open')
   })
 })

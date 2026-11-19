@@ -112,7 +112,7 @@ describe('App & Session Lifecycle', () => {
       expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
       expect(screen.getByText('Admiral Yi')).toBeInTheDocument()
       expect(screen.getByTestId('online-player-count')).toHaveTextContent('1')
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /Create Game/i })).toBeInTheDocument()
     })
 
@@ -277,7 +277,7 @@ describe('App & Session Lifecycle', () => {
     // Returned back to LobbyScreen
     await waitFor(() => {
       expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
     })
   })
 
@@ -301,7 +301,7 @@ describe('App & Session Lifecycle', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
     })
 
     // Another player creates a room -> lobby.update broadcast arrives

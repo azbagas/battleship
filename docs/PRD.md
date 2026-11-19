@@ -38,12 +38,12 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **What:** Real-time public lobby where players browse waiting games, host a new room, or join an open room.
 
 **User flow:**
-1. Entering the lobby displays all currently waiting games in real time (oldest first), showing each host's display name and elapsed wait time, or an empty state inviting the player to host.
+1. Entering the lobby displays all open waiting rooms (oldest first) followed by active PvP rooms (`ready-up`, `placement`, `battle`, or `finished`) shown as disabled until closed, or an empty state inviting the player to host. Solo AI matches are not listed.
 2. A player clicks **Create game** to open a waiting room and wait for an opponent, or clicks **Join** on an existing waiting room.
 3. While waiting as host, the player can click **Cancel** to close the room and return to the lobby.
 
 **Done when:**
-- Lobby list updates live without manual refresh whenever waiting rooms are created, joined, cancelled, or expired.
+- Lobby list updates live without manual refresh whenever PvP rooms are created, joined, change phase, return to waiting, or are closed/expired.
 - A player can only be in one active room/game at a time.
 - Joining a room is atomic: if two players click **Join** simultaneously, exactly one enters and the other sees a clear "game no longer available" message.
 - Up to 10 total rooms (waiting, in-play, or finished with players still on the post-game screen) can exist at once—a room continues to count toward the cap until all players have left or disconnected; when the cap is reached, **Create game** is disabled with an explanatory message.
@@ -53,7 +53,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **What:** Pre-game confirmation step after a guest joins a room so neither player begins placement until both are attentive and ready.
 
 **User flow:**
-1. When a guest joins a waiting room, the room is removed from the public lobby and both players enter the ready-up screen.
+1. When a guest joins a waiting room, the room remains visible in the public lobby as occupied/disabled and both players enter the ready-up screen.
 2. Each player sees their opponent's display name, both players' ready status, and a **Ready** button.
 3. Players click **Ready** (and may un-ready while waiting for the opponent); once both players are ready, the match advances to fleet placement.
 

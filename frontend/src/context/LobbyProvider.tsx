@@ -33,10 +33,15 @@ export interface LobbyProviderProps {
   client?: WebSocketClient
 }
 
-function sortRoomsOldestFirst(rooms: WaitingRoomView[]): WaitingRoomView[] {
-  return [...rooms].sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  )
+function sortLobbyRooms(rooms: WaitingRoomView[]): WaitingRoomView[] {
+  return [...rooms].sort((a, b) => {
+    const aOpen = (a.phase ?? 'waiting') === 'waiting'
+    const bOpen = (b.phase ?? 'waiting') === 'waiting'
+    if (aOpen !== bOpen) {
+      return aOpen ? -1 : 1
+    }
+    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  })
 }
 
 export const LobbyProvider: React.FC<LobbyProviderProps> = ({
@@ -235,7 +240,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     const unsubSnapshot = client.onMessage<LobbySnapshotPayload>('lobby.snapshot', (payload) => {
       if (!payload) return
       const rawRooms = Array.isArray(payload.rooms) ? payload.rooms : []
-      setRooms(sortRoomsOldestFirst(rawRooms))
+      setRooms(sortLobbyRooms(rawRooms))
       setTotalRooms(payload.totalRooms ?? rawRooms.length)
       if (typeof payload.maxRooms === 'number') {
         setMaxRooms(payload.maxRooms)
@@ -266,7 +271,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
           if (idx >= 0) {
             next[idx] = payload.room!
           }
-          return sortRoomsOldestFirst(next)
+          return sortLobbyRooms(next)
         })
       } else if (payload.action === 'remove' && payload.roomId) {
         setRooms((prev) => prev.filter((r) => r.id !== payload.roomId))

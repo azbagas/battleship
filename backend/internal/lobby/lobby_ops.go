@@ -5,29 +5,31 @@ import (
 	"sort"
 )
 
-// GetLobbySnapshot generates the current waiting rooms snapshot sorted oldest first.
+// GetLobbySnapshot generates the current PvP rooms snapshot with open waiting rooms first,
+// followed by occupied PvP rooms, each group sorted oldest first. Solo AI rooms are excluded.
 func (m *LobbyManager) GetLobbySnapshot() LobbySnapshotPayload {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	waitingRooms := make([]WaitingRoomView, 0)
+	rooms := make([]WaitingRoomView, 0, len(m.rooms))
 	for _, room := range m.rooms {
-		if room.Phase == PhaseWaiting {
-			waitingRooms = append(waitingRooms, WaitingRoomView{
-				ID:        room.ID,
-				HostName:  m.playerDisplayName(room.HostPlayerID, "Host"),
-				CreatedAt: room.CreatedAt,
-			})
+		if !room.IsAI {
+			rooms = append(rooms, m.buildLobbyRoomViewLocked(room))
 		}
 	}
 
-	// Sort oldest first (CreatedAt ascending)
-	sort.Slice(waitingRooms, func(i, j int) bool {
-		return waitingRooms[i].CreatedAt.Before(waitingRooms[j].CreatedAt)
+	// Sort open waiting rooms first, then occupied rooms; oldest first (CreatedAt ascending) within each group.
+	sort.Slice(rooms, func(i, j int) bool {
+		iOpen := rooms[i].Phase == PhaseWaiting
+		jOpen := rooms[j].Phase == PhaseWaiting
+		if iOpen != jOpen {
+			return iOpen
+		}
+		return rooms[i].CreatedAt.Before(rooms[j].CreatedAt)
 	})
 
 	return LobbySnapshotPayload{
-		Rooms:         waitingRooms,
+		Rooms:         rooms,
 		TotalRooms:    m.activeRoomsCountLocked(),
 		MaxRooms:      m.maxRooms,
 		OnlinePlayers: m.onlinePlayersCountLocked(),
@@ -65,11 +67,7 @@ func (m *LobbyManager) CreateRoom(playerID string) (*Room, error) {
 	_ = m.registry.SetCurrentRoom(playerID, roomID)
 	delete(m.lobbySubscribers, playerID)
 
-	waitingView := WaitingRoomView{
-		ID:        room.ID,
-		HostName:  host.DisplayName,
-		CreatedAt: room.CreatedAt,
-	}
+	waitingView := m.buildLobbyRoomViewLocked(room)
 
 	stateView := RoomStateView{
 		RoomID:    room.ID,
@@ -188,6 +186,7 @@ func (m *LobbyManager) JoinRoom(playerID string, roomID string) (*Room, error) {
 		GuestReady: false,
 	}
 
+	lobbyRoomView := m.buildLobbyRoomViewLocked(room)
 	totalRooms := m.activeRoomsCountLocked()
 	subscribers := m.subscriberListLocked()
 	hostID := room.HostPlayerID
@@ -200,7 +199,7 @@ func (m *LobbyManager) JoinRoom(playerID string, roomID string) (*Room, error) {
 	m.send(playerID, "room.state", guestState)
 	m.send(playerID, "room.readyState", readyState)
 
-	m.broadcastLobbyRemove(subscribers, room.ID, totalRooms)
+	m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
 
 	return room, nil
 }

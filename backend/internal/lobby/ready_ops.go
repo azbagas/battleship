@@ -60,6 +60,9 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 
 	transitionToPlacement := ready && room.HostReady && room.GuestReady
 	var hostPlacementState, guestPlacementState RoomStateView
+	var lobbyRoomView WaitingRoomView
+	var subscribers []string
+	var totalRooms int
 	if transitionToPlacement {
 		room.Phase = PhasePlacement
 		if room.GameID == "" {
@@ -71,6 +74,11 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 		placementDeadline := m.schedulePlacementTimerLocked(room)
 		hostPlacementState = m.buildRoomStateViewLocked(room, "host")
 		guestPlacementState = m.buildRoomStateViewLocked(room, "guest")
+		if !room.IsAI {
+			lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+			subscribers = m.subscriberListLocked()
+			totalRooms = m.activeRoomsCountLocked()
+		}
 		slog.Info("both players ready, room transitioned to placement", "roomId", room.ID, "hostId", hostID, "guestId", guestID, "deadline", placementDeadline)
 	}
 
@@ -81,6 +89,9 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 		m.send(hostID, "room.state", hostPlacementState)
 		if guestID != "" {
 			m.send(guestID, "room.state", guestPlacementState)
+		}
+		if lobbyRoomView.ID != "" {
+			m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
 		}
 	}
 
@@ -156,12 +167,7 @@ func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
 			}
 		}
 
-		hostName := m.playerDisplayName(hostID, "Host")
-		waitingView := WaitingRoomView{
-			ID:        room.ID,
-			HostName:  hostName,
-			CreatedAt: room.CreatedAt,
-		}
+		waitingView := m.buildLobbyRoomViewLocked(room)
 		hostState := m.buildRoomStateViewLocked(room, "host")
 
 		totalRooms := m.activeRoomsCountLocked()
@@ -246,8 +252,10 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 
 	totalShots := len(room.ShotLog)
 	var opponentView RoomStateView
+	var lobbyRoomView WaitingRoomView
 	if opponentID != "" && !isAI {
 		opponentView = m.buildRoomStateViewLocked(room, opponentRole)
+		lobbyRoomView = m.buildLobbyRoomViewLocked(room)
 	}
 
 	totalRooms := m.activeRoomsCountLocked()
@@ -268,7 +276,11 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 		m.send(opponentID, "room.state", opponentView)
 	}
 
-	m.broadcastLobbyRemove(subscribers, roomID, totalRooms, playerID)
+	if isAI {
+		m.broadcastLobbyRemove(subscribers, roomID, totalRooms, playerID)
+	} else {
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms, playerID)
+	}
 	return nil
 }
 

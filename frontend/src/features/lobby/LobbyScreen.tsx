@@ -181,7 +181,7 @@ export const LobbyScreen: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-white tracking-wide uppercase">
-              Waiting Rooms
+              Game Rooms
             </h2>
             <span className="px-2 py-0.5 rounded-full bg-slate-800 text-[11px] font-mono text-slate-300">
               {rooms.length}
@@ -316,7 +316,7 @@ export const LobbyScreen: React.FC = () => {
               </svg>
             </div>
             <h3 className="text-base font-semibold text-white mb-1">
-              No Active Waiting Rooms
+              No Active Rooms
             </h3>
             <p className="text-xs text-slate-400 max-w-sm mb-4 leading-relaxed">
               All sectors are currently quiet. Launch an instant solo match against the AI or open a waiting room for another commander.

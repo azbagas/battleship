@@ -193,6 +193,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 
 		slog.Info("game over via disconnect timeout", "roomId", roomID, "winnerId", opponentID, "loserId", playerID, "totalShots", totalShots)
 		m.recordGameLocked(room)
+		lobbyRoomView := m.buildLobbyRoomViewLocked(room)
 		totalRooms := m.activeRoomsCountLocked()
 		subscribers := m.subscriberListLocked()
 		m.mu.Unlock()
@@ -203,7 +204,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			TotalShots:     totalShots,
 		})
 		m.send(opponentID, "room.state", oppView)
-		m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
 
 	default:
 		m.mu.Unlock()

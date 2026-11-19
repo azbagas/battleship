@@ -114,12 +114,20 @@ func (m *LobbyManager) SubmitFleet(playerID string, ships []game.PlacedShip) err
 	var firstPlayerID string
 	var turnDeadline time.Time
 	var hostBattleState, guestBattleState RoomStateView
+	var lobbyRoomView WaitingRoomView
+	var subscribers []string
+	var totalRooms int
 	roomID := room.ID
 	hostID := room.HostPlayerID
 	guestID := room.GuestPlayerID
 
 	if transitionToBattle {
 		firstPlayerID, turnDeadline, hostBattleState, guestBattleState = m.initBattleLocked(room)
+		if !room.IsAI {
+			lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+			subscribers = m.subscriberListLocked()
+			totalRooms = m.activeRoomsCountLocked()
+		}
 		slog.Info("both fleets confirmed, room transitioned to battle", "roomId", room.ID, "firstPlayerId", firstPlayerID)
 	}
 
@@ -138,6 +146,9 @@ func (m *LobbyManager) SubmitFleet(playerID string, ships []game.PlacedShip) err
 
 	if transitionToBattle {
 		m.broadcastBattleStart(hostID, guestID, firstPlayerID, turnDeadline, hostBattleState, guestBattleState)
+		if lobbyRoomView.ID != "" {
+			m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
+		}
 	}
 
 	return nil
@@ -190,6 +201,14 @@ func (m *LobbyManager) expirePlacementTimer(roomID string) {
 	firstPlayerID, turnDeadline, hostBattleState, guestBattleState := m.initBattleLocked(room)
 	hostFleet := room.HostFleet
 	guestFleet := room.GuestFleet
+	var lobbyRoomView WaitingRoomView
+	var subscribers []string
+	var totalRooms int
+	if !room.IsAI {
+		lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+		subscribers = m.subscriberListLocked()
+		totalRooms = m.activeRoomsCountLocked()
+	}
 	m.mu.Unlock()
 
 	if hostAutoPlaced {
@@ -209,6 +228,9 @@ func (m *LobbyManager) expirePlacementTimer(roomID string) {
 
 	m.sendToRoom(hostID, guestID, "placement.opponentReady", PlacementOpponentReadyPayload{RoomID: roomID})
 	m.broadcastBattleStart(hostID, guestID, firstPlayerID, turnDeadline, hostBattleState, guestBattleState)
+	if lobbyRoomView.ID != "" {
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
+	}
 }
 
 func (m *LobbyManager) broadcastBattleStart(hostID, guestID, firstPlayerID string, turnDeadline time.Time, hostView, guestView RoomStateView) {

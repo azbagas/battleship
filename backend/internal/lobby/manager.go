@@ -300,6 +300,23 @@ func (m *LobbyManager) broadcastLobbyPresence(subscribers []string, totalRooms, 
 	})
 }
 
+// broadcastLobbyUpsert broadcasts a room upsert update to subscribers excluding any listed player IDs.
+func (m *LobbyManager) broadcastLobbyUpsert(subscribers []string, room WaitingRoomView, totalRooms int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
+	}
+
+	roomCopy := room
+	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
+		Action:        "upsert",
+		Room:          &roomCopy,
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: m.OnlinePlayers(),
+	})
+}
+
 // broadcastLobbyRemove broadcasts a room removal update to subscribers excluding any listed player IDs.
 func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string, totalRooms int, excludePlayerIDs ...string) {
 	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
@@ -314,6 +331,22 @@ func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string,
 		MaxRooms:      m.maxRooms,
 		OnlinePlayers: m.OnlinePlayers(),
 	})
+}
+
+// buildLobbyRoomViewLocked constructs a WaitingRoomView for a PvP room in the lobby.
+// Must be called with m.mu held.
+func (m *LobbyManager) buildLobbyRoomViewLocked(room *Room) WaitingRoomView {
+	var guestName string
+	if room.GuestPlayerID != "" {
+		guestName = m.playerDisplayName(room.GuestPlayerID, "Guest")
+	}
+	return WaitingRoomView{
+		ID:        room.ID,
+		HostName:  m.playerDisplayName(room.HostPlayerID, "Host"),
+		GuestName: guestName,
+		Phase:     room.Phase,
+		CreatedAt: room.CreatedAt,
+	}
 }
 
 // buildRoomStateViewLocked constructs a tailored RoomStateView for the given player role.

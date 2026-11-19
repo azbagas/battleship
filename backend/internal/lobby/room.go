@@ -135,10 +135,12 @@ type ShotRecord struct {
 	Timestamp time.Time          `json:"timestamp"`
 }
 
-// WaitingRoomView describes an open waiting room visible to lobby browsers.
+// WaitingRoomView describes a PvP room visible to lobby browsers.
 type WaitingRoomView struct {
 	ID        string    `json:"id"`
 	HostName  string    `json:"hostName"`
+	GuestName string    `json:"guestName,omitempty"`
+	Phase     RoomPhase `json:"phase"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 

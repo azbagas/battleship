@@ -9,23 +9,25 @@ import (
 )
 
 type shotDispatch struct {
-	roomID       string
-	hostID       string
-	guestID      string
-	shooterID    string
-	cell         game.Coord
-	outcome      game.ShotOutcome
-	auto         bool
-	isWon        bool
-	winnerID     string
-	endReason    string
-	totalShots   int
-	nextTurnID   string
-	nextDeadline time.Time
-	hostView     RoomStateView
-	guestView    RoomStateView
-	subscribers  []string
-	totalRooms   int
+	roomID        string
+	hostID        string
+	guestID       string
+	shooterID     string
+	cell          game.Coord
+	outcome       game.ShotOutcome
+	auto          bool
+	isWon         bool
+	isAI          bool
+	winnerID      string
+	endReason     string
+	totalShots    int
+	nextTurnID    string
+	nextDeadline  time.Time
+	hostView      RoomStateView
+	guestView     RoomStateView
+	lobbyRoomView WaitingRoomView
+	subscribers   []string
+	totalRooms    int
 }
 
 // initBattleLocked initializes the battle state for a room whose fleets are confirmed.
@@ -198,6 +200,7 @@ func (m *LobbyManager) executeShotLocked(
 		outcome:   outcome,
 		auto:      auto,
 		isWon:     targetBoard.AllShipsSunk(),
+		isAI:      room.IsAI,
 	}
 
 	if dispatch.isWon {
@@ -208,8 +211,11 @@ func (m *LobbyManager) executeShotLocked(
 		dispatch.endReason = endReasonAllSunk
 		slog.Info("game over: all ships sunk", "roomId", room.ID, "winnerId", shooterID, "totalShots", len(room.ShotLog), "auto", auto)
 		m.recordGameLocked(room)
-		dispatch.subscribers = m.subscriberListLocked()
-		dispatch.totalRooms = m.activeRoomsCountLocked()
+		if !room.IsAI {
+			dispatch.lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+			dispatch.subscribers = m.subscriberListLocked()
+			dispatch.totalRooms = m.activeRoomsCountLocked()
+		}
 	} else {
 		room.TurnPlayerID = opponentID
 		dispatch.nextTurnID = opponentID
@@ -241,7 +247,9 @@ func (m *LobbyManager) dispatchShotOutcome(d shotDispatch) {
 			Reason:         d.endReason,
 			TotalShots:     d.totalShots,
 		})
-		m.broadcastLobbyRemove(d.subscribers, d.roomID, d.totalRooms)
+		if !d.isAI && d.lobbyRoomView.ID != "" {
+			m.broadcastLobbyUpsert(d.subscribers, d.lobbyRoomView, d.totalRooms)
+		}
 	} else {
 		m.sendToRoom(d.hostID, d.guestID, "battle.turn", BattleTurnPayload{
 			TurnPlayerID: d.nextTurnID,

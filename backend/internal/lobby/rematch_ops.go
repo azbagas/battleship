@@ -93,8 +93,14 @@ func (m *LobbyManager) AcceptRematch(playerID string) error {
 	placementDeadline := m.schedulePlacementTimerLocked(room)
 	hostView := m.buildRoomStateViewLocked(room, "host")
 	guestView := m.buildRoomStateViewLocked(room, "guest")
-	totalRooms := m.activeRoomsCountLocked()
-	subscribers := m.subscriberListLocked()
+	var lobbyRoomView WaitingRoomView
+	var totalRooms int
+	var subscribers []string
+	if !room.IsAI {
+		lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+		totalRooms = m.activeRoomsCountLocked()
+		subscribers = m.subscriberListLocked()
+	}
 	hostID := room.HostPlayerID
 	guestID := room.GuestPlayerID
 	roomID := room.ID
@@ -104,7 +110,9 @@ func (m *LobbyManager) AcceptRematch(playerID string) error {
 
 	m.send(hostID, "room.state", hostView)
 	m.send(guestID, "room.state", guestView)
-	m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
+	if lobbyRoomView.ID != "" {
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
+	}
 	return nil
 }
 

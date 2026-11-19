@@ -62,6 +62,8 @@ export interface ErrorPayload {
 export interface WaitingRoomView {
   id: string
   hostName: string
+  guestName?: string
+  phase?: RoomPhase
   createdAt: string
 }
 
