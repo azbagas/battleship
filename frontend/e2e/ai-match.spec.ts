@@ -9,7 +9,7 @@ test('single player launches Play vs AI, battles AI opponent, restores on reload
   // 1. Enter display name and enter Lobby
   await page.getByLabel('Callsign / Display Name').fill('Solo Captain')
   await page.getByRole('button', { name: 'Play Battleship' }).click()
-  await expect(page.getByText('Public Battle Lobby')).toBeVisible()
+  await expect(page.getByTestId('lobby-card')).toBeVisible()
 
   // 2. Launch AI match directly from the Lobby
   await page.getByRole('button', { name: 'Play vs AI' }).click()
@@ -48,5 +48,5 @@ test('single player launches Play vs AI, battles AI opponent, restores on reload
   // 8. Leave game (forfeit) and verify clean return to Lobby
   await page.getByRole('button', { name: 'Leave Game' }).click()
   await page.getByRole('button', { name: 'Confirm Forfeit' }).click()
-  await expect(page.getByText('Public Battle Lobby')).toBeVisible()
+  await expect(page.getByTestId('lobby-card')).toBeVisible()
 })

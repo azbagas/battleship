@@ -42,14 +42,14 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await mobilePage.getByLabel('Callsign / Display Name').fill('MobileGuest')
     await mobilePage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    await expect(desktopPage.getByText('Public Battle Lobby')).toBeVisible()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(desktopPage.getByTestId('lobby-card')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await assertNoHorizontalOverflow(mobilePage, 'Mobile Lobby Screen')
     await maybeScreenshot(desktopPage, '02-desktop-lobby.png')
 
     // 2. Refresh browser on Mobile to verify localStorage session restoration
     await mobilePage.reload()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await expect(mobilePage.getByText('MobileGuest')).toBeVisible()
 
     // 3. Host creates room & cancels room
@@ -58,7 +58,7 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await maybeScreenshot(desktopPage, '03-desktop-waiting-room.png')
 
     await desktopPage.getByRole('button', { name: /Cancel Game & Return to Lobby/i }).click()
-    await expect(desktopPage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(desktopPage.getByTestId('lobby-card')).toBeVisible()
 
     // 4. Host creates room again; Mobile guest sees it live and joins
     await desktopPage.getByRole('button', { name: 'Create Game' }).click()
@@ -84,7 +84,7 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     // Guest leaves Ready-Up -> Host returns to Waiting Room, Guest returns to Lobby
     await mobilePage.getByRole('button', { name: 'Leave Room' }).click()
     await expect(desktopPage.getByText('Waiting for an opponent')).toBeVisible()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
 
     // Guest re-joins and both ready up
     await mobilePage.getByRole('button', { name: 'Join' }).first().click()
@@ -137,7 +137,7 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await mobilePage.getByRole('button', { name: /Confirm Forfeit/i }).click()
 
     // Mobile returns to Lobby; Desktop sees Victory via Enemy Forfeited on GameOverScreen
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await expect(desktopPage.getByRole('heading', { name: 'VICTORY ACHIEVED' })).toBeVisible()
     await expect(desktopPage.getByText('Enemy Forfeited')).toBeVisible()
     await maybeScreenshot(desktopPage, '11-desktop-gameover.png')

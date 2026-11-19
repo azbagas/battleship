@@ -51,7 +51,7 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
     await hostPage.goto('/')
     await hostPage.getByLabel('Callsign / Display Name').fill('Admiral Nimitz')
     await hostPage.getByRole('button', { name: 'Play Battleship' }).click()
-    await expect(hostPage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(hostPage.getByTestId('lobby-card')).toBeVisible()
 
     const countBadge = hostPage.getByTestId('online-player-count')
     await expect(countBadge).toBeVisible()
@@ -65,7 +65,7 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
     await guestPage.getByLabel('Callsign / Display Name').fill('Commander Halsey')
     await guestPage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    await expect(guestPage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(guestPage.getByTestId('lobby-card')).toBeVisible()
     await expect(hostPage.getByTestId('online-player-count')).toContainText(
       String(initialCount + 1),
     )

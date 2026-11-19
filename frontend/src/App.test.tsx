@@ -109,7 +109,7 @@ describe('App & Session Lifecycle', () => {
 
     // Player is now in the Lobby screen
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
       expect(screen.getByText('Admiral Yi')).toBeInTheDocument()
       expect(screen.getByTestId('online-player-count')).toHaveTextContent('1')
       expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
@@ -172,7 +172,7 @@ describe('App & Session Lifecycle', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
       expect(screen.getByText('Commander Spock')).toBeInTheDocument()
       expect(screen.getByText('Captain Kirk')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Join' })).toBeInTheDocument()
@@ -276,7 +276,7 @@ describe('App & Session Lifecycle', () => {
 
     // Returned back to LobbyScreen
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
       expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
     })
   })

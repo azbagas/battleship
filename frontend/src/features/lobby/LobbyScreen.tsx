@@ -35,10 +35,7 @@ export const LobbyScreen: React.FC = () => {
         className="flex items-center justify-center gap-3 mb-5 sm:mb-6"
       >
         <BrandLogo size="md" />
-        <div className="text-left">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Battleship</h1>
-          <p className="text-xs text-slate-400">Public Battle Lobby</p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Battleship</h1>
       </header>
 
       <div

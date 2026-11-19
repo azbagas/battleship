@@ -255,7 +255,7 @@ describe('LobbyScreen', () => {
 
     expect(lobbyCard).not.toContainElement(titleHeader)
     expect(titleHeader).toHaveTextContent('Battleship')
-    expect(titleHeader).toHaveTextContent('Public Battle Lobby')
+    expect(titleHeader).not.toHaveTextContent('Public Battle Lobby')
 
     expect(lobbyCard).toHaveTextContent('Admiral Nimitz')
     expect(lobbyCard).toContainElement(screen.getByRole('button', { name: 'Change Name' }))
