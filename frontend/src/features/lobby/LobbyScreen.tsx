@@ -29,43 +29,49 @@ export const LobbyScreen: React.FC = () => {
 
   return (
     <div className="w-full max-w-2xl mx-auto">
-      <div className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-6 md:p-8 shadow-2xl border border-slate-800 text-slate-100">
-        {/* Top Header & Session Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-800/80 mb-6 gap-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="md" />
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-white">Battleship</h1>
-              <p className="text-xs text-slate-400">Public Battle Lobby</p>
-            </div>
+      {/* Centered Brand & Title Header Outside Card */}
+      <header
+        data-testid="lobby-title-header"
+        className="flex items-center justify-center gap-3 mb-5 sm:mb-6"
+      >
+        <BrandLogo size="md" />
+        <div className="text-left">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Battleship</h1>
+          <p className="text-xs text-slate-400">Public Battle Lobby</p>
+        </div>
+      </header>
+
+      <div
+        data-testid="lobby-card"
+        className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-6 md:p-8 shadow-2xl border border-slate-800 text-slate-100"
+      >
+        {/* Top Session & Status Bar */}
+        <div className="flex flex-wrap items-center justify-between pb-5 border-b border-slate-800/80 mb-6 gap-3">
+          <div className="flex flex-col items-start text-left">
+            <span className="text-sm font-semibold text-white truncate max-w-[180px] sm:max-w-[240px]">
+              {player?.displayName || 'Commander'}
+            </span>
+            <button
+              type="button"
+              onClick={logout}
+              className="text-[11px] text-slate-400 hover:text-cyan-300 transition underline cursor-pointer"
+            >
+              Change Name
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
-            <div className="flex flex-col sm:items-end text-left sm:text-right">
-              <span className="text-xs font-semibold text-white truncate max-w-[150px]">
-                {player?.displayName || 'Commander'}
-              </span>
-              <button
-                type="button"
-                onClick={logout}
-                className="text-[11px] text-slate-400 hover:text-cyan-300 transition underline cursor-pointer"
-              >
-                Change Name
-              </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div
+              data-testid="online-player-count"
+              aria-live="polite"
+              title={`${onlinePlayers} ${onlinePlayers === 1 ? 'player' : 'players'} online`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/70 text-slate-200 text-xs font-medium"
+            >
+              <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span className="font-mono font-semibold text-white">{onlinePlayers}</span>
+              <span className="text-slate-400">online</span>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <div
-                data-testid="online-player-count"
-                aria-live="polite"
-                title={`${onlinePlayers} ${onlinePlayers === 1 ? 'player' : 'players'} online`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/70 text-slate-200 text-xs font-medium"
-              >
-                <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
-                <span className="font-mono font-semibold text-white">{onlinePlayers}</span>
-                <span className="text-slate-400">online</span>
-              </div>
-              <ConnectionBadge status={connectionStatus} isConflict={isSessionConflict} />
-            </div>
+            <ConnectionBadge status={connectionStatus} isConflict={isSessionConflict} />
           </div>
         </div>
 

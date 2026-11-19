@@ -246,4 +246,19 @@ describe('LobbyScreen', () => {
     expect(screen.getByTestId('online-player-count')).toHaveTextContent('7')
     expect(screen.getByTestId('online-player-count')).toHaveAttribute('title', '7 players online')
   })
+
+  it('renders title header centered outside the lobby card and player identity inside the card', () => {
+    renderComponent({ onlinePlayers: 2 })
+
+    const titleHeader = screen.getByTestId('lobby-title-header')
+    const lobbyCard = screen.getByTestId('lobby-card')
+
+    expect(lobbyCard).not.toContainElement(titleHeader)
+    expect(titleHeader).toHaveTextContent('Battleship')
+    expect(titleHeader).toHaveTextContent('Public Battle Lobby')
+
+    expect(lobbyCard).toHaveTextContent('Admiral Nimitz')
+    expect(lobbyCard).toContainElement(screen.getByRole('button', { name: 'Change Name' }))
+    expect(lobbyCard).toContainElement(screen.getByTestId('online-player-count'))
+  })
 })

@@ -15,14 +15,7 @@ Next up: v1.1 Match history & replay UI per PRD
 <!-- Update this block at the end of every session. If it passes ~15 lines, move it to STATUS.md. -->
 
 ## v1.1
-- [x] **AI-01 [F-09]** Pure Hunt & Target AI engine (`backend/internal/game/ai.go`, `ai_test.go`). **Done when:** `NextAIShot` selects checkerboard-parity hunt cells, probes orthogonal/collinear target cells on unsunk hits without peeking at enemy ships, handles adjacent/touching ships, and `go test -race ./internal/game/...` passes.
-- [x] **AI-02 [F-09]** SQLite `is_ai` schema & migration (`backend/internal/store/store.go`, `store_test.go`). **Done when:** `GameRecord` persists `is_ai` (`INTEGER NOT NULL DEFAULT 0`), upgrades legacy DBs cleanly via `initSchema`, and `go test -race ./internal/store/...` passes.
-- [x] **AI-03 [F-09]** Lobby AI room lifecycle (`backend/internal/lobby/ai_ops.go`, `room.go`, `manager.go`, `battle_ops.go`, `ready_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `persistence.go`, `ai_ops_test.go`). **Done when:** `CreateAIRoom` starts in `PhasePlacement` with pre-locked AI fleet, 800 ms AI turn delay works via injectable `Clock`, instant rematch/forfeit/disconnect timeout/cleanup & `IsAI` persistence all pass `go test -race ./internal/lobby/...`.
-- [x] **AI-04 [F-09]** WebSocket `lobby.createAI` handler & protocol (`backend/internal/ws/protocol.go`, `handler.go`, `handler_test.go`). **Done when:** `lobby.createAI` creates an AI room, respects cap/already-in-room errors, and `go test -race ./...` + `golangci-lint run` + `go build ./cmd/server` pass.
-- [x] **AI-05 [F-09]** Frontend "Play vs AI" UI & state (`frontend/src/types/protocol.ts`, `LobbyContext.ts`, `LobbyProvider.tsx`, `LobbyScreen.tsx`, tests). **Done when:** Lobby header & empty-state render "Play vs AI", cap/loading states work, all Vitest tests, ESLint, and `npm run build` pass.
-- [x] **AI-06 [F-09]** Playwright E2E AI match test & documentation sync (`frontend/e2e/ai-match.spec.ts`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md`, `docs/TASKS.md`). **Done when:** Full AI E2E flow (play, AI counter-shot, refresh restore, forfeit/rematch) passes `npm run test:e2e` and docs match implementation.
-- [x] **ONL-01 [F-10]** Backend online player count & presence broadcast (`backend/internal/lobby/room.go`, `manager.go`, `lobby_ops.go`, `ready_ops.go`, `manager_test.go`, `backend/internal/ws/handler_test.go`). **Done when:** `lobby.snapshot` and `lobby.update` (including `action: "presence"` on connect/disconnect) report connected human player count excluding AI, and `go test -race ./...`, `golangci-lint run`, and `go build ./cmd/server` pass.
-- [x] **ONL-02 [F-10]** Frontend online player count badge & E2E verification (`frontend/src/types/protocol.ts`, `LobbyContext.ts`, `LobbyProvider.tsx`, `LobbyScreen.tsx`, tests, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`). **Done when:** Lobby header displays live online player count next to `ConnectionBadge` without horizontal overflow on 360 px+ viewports, and Vitest, ESLint, build, and `npm run test:e2e` pass.
+- _No active tasks — next up: Match history & replay UI._
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.
@@ -45,3 +38,5 @@ Next up: v1.1 Match history & replay UI per PRD
 - v1 shipped (2026-11-16): Setup (T-01, T-01b), F-01 Session Identity (T-02–T-03), F-02 Live Lobby & Logging (T-04–T-05b), F-03 Ready-Up (T-06–T-07), F-04 Fleet Placement (T-08–T-10), F-05 Turn-Based Battle (T-11–T-13), F-06 Disconnect/Reconnect/Forfeit (T-14–T-15), F-07 Game Over/Rematch/SQLite Store (T-16–T-18), F-08 Security/Responsive/A11y/SVG Visuals (T-19–T-20b), and Wrap-up E2E/PRD Audit/Walkthrough (T-21–T-23).
 - Frontend refactor (2026-11-17): Split screens into `src/features/<screen>/`, extracted shared hooks/components, and deduplicated `LobbyProvider` (R-01–R-06).
 - Backend refactor (2026-11-17): Deduplicated `internal/game/board.go`, split `internal/lobby` into `*_ops.go` with typed `events.go`, extracted `internal/ws/sender.go` and `cmd/server/config.go` (B-01–B-05).
+- v1.1 AI Opponent (2026-11-19): F-09 Single-Player AI Opponent (`AI-01`–`AI-06`) — Hunt & Target AI engine, `lobby.createAI` room lifecycle, SQLite `is_ai`, UI, and Playwright E2E.
+- v1.1 Lobby Presence & Layout (2026-11-19): F-10 Live Online Player Count (`ONL-01`–`ONL-02`) and Lobby layout restructure (`UI-01`).
