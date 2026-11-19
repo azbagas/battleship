@@ -338,11 +338,6 @@ export const LobbyScreen: React.FC = () => {
           </div>
         )}
       </div>
-
-      {/* Footer Tagline */}
-      <footer className="mt-6 text-center text-xs text-slate-500">
-        Live matchmaking over WebSockets • 10-room global capacity
-      </footer>
     </div>
   )
 }
