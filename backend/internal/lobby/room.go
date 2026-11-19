@@ -185,17 +185,19 @@ type RoomStateView struct {
 
 // LobbySnapshotPayload represents the full list of waiting rooms sent on entry.
 type LobbySnapshotPayload struct {
-	Rooms      []WaitingRoomView `json:"rooms"`
-	TotalRooms int               `json:"totalRooms"`
-	MaxRooms   int               `json:"maxRooms"`
+	Rooms         []WaitingRoomView `json:"rooms"`
+	TotalRooms    int               `json:"totalRooms"`
+	MaxRooms      int               `json:"maxRooms"`
+	OnlinePlayers int               `json:"onlinePlayers"`
 }
 
 // LobbyUpdatePayload broadcasts incremental updates to lobby subscribers.
 type LobbyUpdatePayload struct {
-	Action     string           `json:"action"` // "upsert" or "remove"
-	Room       *WaitingRoomView `json:"room,omitempty"`
-	RoomID     string           `json:"roomId,omitempty"`
-	TotalRooms int              `json:"totalRooms"`
-	MaxRooms   int              `json:"maxRooms"`
+	Action        string           `json:"action"` // "upsert", "remove", or "presence"
+	Room          *WaitingRoomView `json:"room,omitempty"`
+	RoomID        string           `json:"roomId,omitempty"`
+	TotalRooms    int              `json:"totalRooms"`
+	MaxRooms      int              `json:"maxRooms"`
+	OnlinePlayers int              `json:"onlinePlayers"`
 }
 

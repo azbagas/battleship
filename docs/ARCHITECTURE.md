@@ -101,7 +101,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
   - `rematch.accept`, `rematch.decline`
 - **Server → Client:**
   - `hello.ok` (`playerId`, `sessionToken`, `restoredState`)
-  - `lobby.snapshot` (waiting rooms list), `lobby.update` (room added or removed)
+  - `lobby.snapshot` (waiting rooms list, room capacity, `onlinePlayers`), `lobby.update` (room `upsert`/`remove` or player `presence` count update)
   - `room.state` (`phase`, `opponentName`, `deadlines`), `room.readyState` (`hostReady`, `guestReady`)
   - `placement.confirmed` (`confirmed`, `ships?`, `auto?`), `placement.opponentReady` (`roomId`)
   - `battle.start` (`firstPlayerId`), `battle.shotResult` (`by`, `cell`, `result`, `sunkShip?`, `auto?`), `battle.turn` (`turnPlayerId`, `deadline`)

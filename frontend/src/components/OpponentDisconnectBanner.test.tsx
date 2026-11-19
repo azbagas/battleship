@@ -16,6 +16,7 @@ describe('OpponentDisconnectBanner', () => {
     rooms: [],
     totalRooms: 0,
     maxRooms: 10,
+    onlinePlayers: 0,
     activeRoom: null,
     isCreating: false,
     isCreatingAI: false,

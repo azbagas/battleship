@@ -77,6 +77,7 @@ describe('LobbyProvider', () => {
     expect(result.current.rooms).toEqual([])
     expect(result.current.totalRooms).toBe(0)
     expect(result.current.maxRooms).toBe(10)
+    expect(result.current.onlinePlayers).toBe(0)
     expect(result.current.isRoomCapReached).toBe(false)
     expect(result.current.activeRoom).toBeNull()
   })
@@ -102,6 +103,7 @@ describe('LobbyProvider', () => {
       rooms: [roomNewer, roomOlder],
       totalRooms: 5,
       maxRooms: 10,
+      onlinePlayers: 4,
     }
 
     act(() => {
@@ -111,10 +113,11 @@ describe('LobbyProvider', () => {
     expect(result.current.rooms).toEqual([roomOlder, roomNewer])
     expect(result.current.totalRooms).toBe(5)
     expect(result.current.maxRooms).toBe(10)
+    expect(result.current.onlinePlayers).toBe(4)
     expect(result.current.isRoomCapReached).toBe(false)
   })
 
-  it('updates live with lobby.update upsert and remove', () => {
+  it('updates live with lobby.update upsert, remove, and presence', () => {
     const { result } = renderHook(() => useLobby(), { wrapper })
 
     const updateHandler = messageHandlers.get('lobby.update')
@@ -133,11 +136,27 @@ describe('LobbyProvider', () => {
         room: newRoom,
         totalRooms: 1,
         maxRooms: 10,
+        onlinePlayers: 3,
       } as LobbyUpdatePayload)
     })
 
     expect(result.current.rooms).toEqual([newRoom])
     expect(result.current.totalRooms).toBe(1)
+    expect(result.current.onlinePlayers).toBe(3)
+
+    // Presence-only update
+    act(() => {
+      updateHandler!({
+        action: 'presence',
+        totalRooms: 1,
+        maxRooms: 10,
+        onlinePlayers: 5,
+      } as LobbyUpdatePayload)
+    })
+
+    expect(result.current.rooms).toEqual([newRoom])
+    expect(result.current.totalRooms).toBe(1)
+    expect(result.current.onlinePlayers).toBe(5)
 
     // Remove
     act(() => {
@@ -146,11 +165,13 @@ describe('LobbyProvider', () => {
         roomId: 'r_3',
         totalRooms: 0,
         maxRooms: 10,
+        onlinePlayers: 2,
       } as LobbyUpdatePayload)
     })
 
     expect(result.current.rooms).toEqual([])
     expect(result.current.totalRooms).toBe(0)
+    expect(result.current.onlinePlayers).toBe(2)
   })
 
   it('indicates when room cap is reached', () => {

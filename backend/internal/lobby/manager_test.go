@@ -335,3 +335,73 @@ func TestWaitingRoomHostDisconnect_ReconnectCancelsGracePeriod(t *testing.T) {
 	}
 }
 
+func TestOnlinePlayersCountAndPresenceBroadcasts(t *testing.T) {
+	reg, mgr := setupLobbyTest(t)
+
+	p1, _ := reg.CreatePlayer("Alice")
+	p2, _ := reg.CreatePlayer("Bob")
+	p3, _ := reg.CreatePlayer("Charlie")
+
+	s1 := &mockSender{}
+	s2 := &mockSender{}
+	s3 := &mockSender{}
+
+	// 1. Alice connects and subscribes to lobby
+	mgr.RegisterConnection(p1.ID, s1)
+	mgr.SubscribeToLobby(p1.ID)
+
+	if got := mgr.OnlinePlayers(); got != 1 {
+		t.Fatalf("expected 1 online player, got %d", got)
+	}
+	if snap := mgr.GetLobbySnapshot(); snap.OnlinePlayers != 1 {
+		t.Fatalf("expected snapshot OnlinePlayers=1, got %d", snap.OnlinePlayers)
+	}
+
+	// 2. Bob connects -> Alice receives lobby.update presence with OnlinePlayers=2
+	mgr.RegisterConnection(p2.ID, s2)
+	mgr.SubscribeToLobby(p2.ID)
+
+	p1Msgs := s1.getMessages()
+	if len(p1Msgs) != 1 || p1Msgs[0].msgType != "lobby.update" {
+		t.Fatalf("expected 1 lobby.update for Alice, got %+v", p1Msgs)
+	}
+	upd1 := p1Msgs[0].payload.(LobbyUpdatePayload)
+	if upd1.Action != "presence" || upd1.OnlinePlayers != 2 {
+		t.Fatalf("expected presence update with OnlinePlayers=2, got %+v", upd1)
+	}
+
+	// Re-registering an existing connection should not emit duplicate presence
+	s1Replaced := &mockSender{}
+	mgr.RegisterConnection(p1.ID, s1Replaced)
+	if len(s2.getMessages()) != 0 {
+		t.Fatalf("expected no presence broadcast on sender replacement, got %+v", s2.getMessages())
+	}
+
+	// 3. Charlie connects and starts an AI match -> counted as online (AI excluded)
+	mgr.RegisterConnection(p3.ID, s3)
+	if _, err := mgr.CreateAIRoom(p3.ID); err != nil {
+		t.Fatalf("CreateAIRoom failed: %v", err)
+	}
+
+	if got := mgr.OnlinePlayers(); got != 3 {
+		t.Fatalf("expected 3 online human players (excluding AI), got %d", got)
+	}
+	if snap := mgr.GetLobbySnapshot(); snap.OnlinePlayers != 3 {
+		t.Fatalf("expected snapshot OnlinePlayers=3, got %d", snap.OnlinePlayers)
+	}
+
+	// 4. Bob unsubscribes and disconnects -> Alice receives presence update OnlinePlayers=2
+	mgr.UnsubscribeFromLobby(p2.ID)
+	mgr.UnregisterConnection(p2.ID)
+
+	replacedMsgs := s1Replaced.getMessages()
+	last := replacedMsgs[len(replacedMsgs)-1]
+	if last.msgType != "lobby.update" {
+		t.Fatalf("expected lobby.update on disconnect, got %s", last.msgType)
+	}
+	updDisconnect := last.payload.(LobbyUpdatePayload)
+	if updDisconnect.Action != "presence" || updDisconnect.OnlinePlayers != 2 {
+		t.Fatalf("expected presence update OnlinePlayers=2, got %+v", updDisconnect)
+	}
+}
+

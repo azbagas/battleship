@@ -19,6 +19,7 @@ export interface LobbyContextValue {
   rooms: WaitingRoomView[]
   totalRooms: number
   maxRooms: number
+  onlinePlayers: number
   activeRoom: RoomStatePayload | null
   isCreating: boolean
   isCreatingAI: boolean

@@ -4,7 +4,7 @@
      Tag tasks with feature IDs. Each task has a "Done when" line. -->
 
 ## Current focus
-In progress: none (v1.1 F-09 Single-Player AI Opponent complete)
+In progress: none (v1.1 F-10 Live Online Player Count complete)
 
 Blocked: nothing
 
@@ -21,6 +21,8 @@ Next up: v1.1 Match history & replay UI per PRD
 - [x] **AI-04 [F-09]** WebSocket `lobby.createAI` handler & protocol (`backend/internal/ws/protocol.go`, `handler.go`, `handler_test.go`). **Done when:** `lobby.createAI` creates an AI room, respects cap/already-in-room errors, and `go test -race ./...` + `golangci-lint run` + `go build ./cmd/server` pass.
 - [x] **AI-05 [F-09]** Frontend "Play vs AI" UI & state (`frontend/src/types/protocol.ts`, `LobbyContext.ts`, `LobbyProvider.tsx`, `LobbyScreen.tsx`, tests). **Done when:** Lobby header & empty-state render "Play vs AI", cap/loading states work, all Vitest tests, ESLint, and `npm run build` pass.
 - [x] **AI-06 [F-09]** Playwright E2E AI match test & documentation sync (`frontend/e2e/ai-match.spec.ts`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md`, `docs/TASKS.md`). **Done when:** Full AI E2E flow (play, AI counter-shot, refresh restore, forfeit/rematch) passes `npm run test:e2e` and docs match implementation.
+- [x] **ONL-01 [F-10]** Backend online player count & presence broadcast (`backend/internal/lobby/room.go`, `manager.go`, `lobby_ops.go`, `ready_ops.go`, `manager_test.go`, `backend/internal/ws/handler_test.go`). **Done when:** `lobby.snapshot` and `lobby.update` (including `action: "presence"` on connect/disconnect) report connected human player count excluding AI, and `go test -race ./...`, `golangci-lint run`, and `go build ./cmd/server` pass.
+- [x] **ONL-02 [F-10]** Frontend online player count badge & E2E verification (`frontend/src/types/protocol.ts`, `LobbyContext.ts`, `LobbyProvider.tsx`, `LobbyScreen.tsx`, tests, `docs/PROTOCOL.md`, `docs/ARCHITECTURE.md`). **Done when:** Lobby header displays live online player count next to `ConnectionBadge` without horizontal overflow on 360 px+ viewports, and Vitest, ESLint, build, and `npm run test:e2e` pass.
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.
@@ -36,6 +38,7 @@ Next up: v1.1 Match history & replay UI per PRD
 - 2026-11-17: Refactored Go backend (`B-01`–`B-05`) with zero behavior change: deduplicated `internal/game/board.go` (`isShipSunk`, `validateFleetShips`), split `internal/lobby/manager.go` (2,317 lines) into feature-scoped files (`lobby_ops.go`, `ready_ops.go`, `placement_ops.go`, `battle_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `persistence.go`) with typed `events.go` payloads (aliased in `ws/protocol.go`) and `Room` timer/role helpers, extracted `internal/ws/sender.go` and cleaned up `ws/handler.go`, and extracted `cmd/server/config.go`.
 - 2026-11-17: Fixed finished-room rematch cancellation (`ready_ops.go`, `disconnect_ops.go`, `rematch_ops.go`, `LobbyProvider.tsx`, `GameOverScreen.tsx`): `leaveFinishedLocked` and `HandleDisconnect` (`PhaseFinished`) now emit `rematch.cancelled` on normal `all_sunk` finishes even when no rematch offer is active yet, `RoomStateView` includes `rematchOfferedBy`/`rematchCancelReason` for reconnect hydration, `OPPONENT_NOT_PRESENT` cancels rematch state in `LobbyProvider`, and `GameOverScreen` renders `lobbyError` alerts.
 - 2026-11-19: Shipped F-09 Single-Player AI Opponent (`AI-01`–`AI-06`): server-side Hunt & Target AI (`internal/game/ai.go`) with checkerboard parity & axis-aligned targeting, virtual `ai_opponent` rooms starting directly in `PhasePlacement` (`lobby.createAI`) with 800 ms injectable-clock turn delay, instant solo rematch after `all_sunk`, SQLite `is_ai` migration, and "Play vs AI" CTAs in `LobbyScreen`.
+- 2026-11-19: Shipped F-10 Live Online Player Count (`ONL-01`–`ONL-02`): `LobbyManager.senders` tracks all connected human players across lobby and active rooms (excluding `ai_opponent`), `lobby.snapshot` and `lobby.update` carry `onlinePlayers`, `RegisterConnection`/`UnregisterConnection` broadcast `lobby.update` (`action: "presence"`) to lobby subscribers, and `LobbyScreen` displays the count badge next to `ConnectionBadge` in the header.
 
 ## Archive
 <!-- Move finished version groups here as one-line summaries, e.g. "v1 shipped: F-01 to F-03." -->

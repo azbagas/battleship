@@ -11,6 +11,7 @@ describe('LobbyScreen', () => {
     rooms: [],
     totalRooms: 0,
     maxRooms: 10,
+    onlinePlayers: 0,
     activeRoom: null,
     isCreating: false,
     isCreatingAI: false,
@@ -218,5 +219,31 @@ describe('LobbyScreen', () => {
     )
 
     expect(screen.getAllByRole('button', { name: /Starting AI Match/i })[0]).toBeDisabled()
+  })
+
+  it('displays online player count badge next to connection status with singular/plural title', () => {
+    const { rerender } = render(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider value={{ ...defaultMockLobby, onlinePlayers: 1 }}>
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    const badge = screen.getByTestId('online-player-count')
+    expect(badge).toHaveTextContent('1')
+    expect(badge).toHaveTextContent('online')
+    expect(badge).toHaveAttribute('title', '1 player online')
+
+    rerender(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider value={{ ...defaultMockLobby, onlinePlayers: 7 }}>
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.getByTestId('online-player-count')).toHaveTextContent('7')
+    expect(screen.getByTestId('online-player-count')).toHaveAttribute('title', '7 players online')
   })
 })

@@ -165,6 +165,7 @@ func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
 		hostState := m.buildRoomStateViewLocked(room, "host")
 
 		totalRooms := m.activeRoomsCountLocked()
+		onlinePlayers := m.onlinePlayersCountLocked()
 		subscribers := m.subscriberListLocked()
 		m.mu.Unlock()
 
@@ -173,10 +174,11 @@ func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
 		m.send(hostID, "room.state", hostState)
 		m.send(guestID, "lobby.snapshot", m.GetLobbySnapshot())
 		m.broadcast(subscribers, "lobby.update", LobbyUpdatePayload{
-			Action:     "upsert",
-			Room:       &waitingView,
-			TotalRooms: totalRooms,
-			MaxRooms:   m.maxRooms,
+			Action:        "upsert",
+			Room:          &waitingView,
+			TotalRooms:    totalRooms,
+			MaxRooms:      m.maxRooms,
+			OnlinePlayers: onlinePlayers,
 		})
 
 		return nil

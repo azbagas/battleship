@@ -49,6 +49,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   const [rooms, setRooms] = useState<WaitingRoomView[]>([])
   const [totalRooms, setTotalRooms] = useState<number>(0)
   const [maxRooms, setMaxRooms] = useState<number>(10)
+  const [onlinePlayers, setOnlinePlayers] = useState<number>(0)
   const [activeRoom, setActiveRoom] = useState<RoomStatePayload | null>(null)
   const [isCreating, setIsCreating] = useState<boolean>(false)
   const [isCreatingAI, setIsCreatingAI] = useState<boolean>(false)
@@ -191,6 +192,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     if (!session.player) {
       setRooms([])
       setTotalRooms(0)
+      setOnlinePlayers(0)
       setActiveRoom(null)
       setIsCreating(false)
       setJoiningRoomId(null)
@@ -238,6 +240,9 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       if (typeof payload.maxRooms === 'number') {
         setMaxRooms(payload.maxRooms)
       }
+      if (typeof payload.onlinePlayers === 'number') {
+        setOnlinePlayers(payload.onlinePlayers)
+      }
 
       // If in lobby snapshot, player is browsing the public lobby
       setActiveRoom(null)
@@ -272,6 +277,9 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       }
       if (typeof payload.maxRooms === 'number') {
         setMaxRooms(payload.maxRooms)
+      }
+      if (typeof payload.onlinePlayers === 'number') {
+        setOnlinePlayers(payload.onlinePlayers)
       }
     })
 
@@ -550,6 +558,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       rooms,
       totalRooms,
       maxRooms,
+      onlinePlayers,
       activeRoom,
       isCreating,
       isCreatingAI,
@@ -596,6 +605,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       rooms,
       totalRooms,
       maxRooms,
+      onlinePlayers,
       activeRoom,
       isCreating,
       isCreatingAI,

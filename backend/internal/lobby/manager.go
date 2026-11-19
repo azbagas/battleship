@@ -138,18 +138,38 @@ func (m *LobbyManager) rngOrCrypto() *mrand.Rand {
 	return game.NewCryptoSeededRNG()
 }
 
-// RegisterConnection attaches a player's active message sender.
+// RegisterConnection attaches a player's active message sender and notifies lobby
+// subscribers when a newly connected player comes online.
 func (m *LobbyManager) RegisterConnection(playerID string, sender ClientSender) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	_, alreadyConnected := m.senders[playerID]
 	m.senders[playerID] = sender
+	onlinePlayers := m.onlinePlayersCountLocked()
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	m.mu.Unlock()
+
+	if !alreadyConnected && len(subscribers) > 0 {
+		m.broadcastLobbyPresence(subscribers, totalRooms, onlinePlayers, playerID)
+	}
 }
 
-// UnregisterConnection detaches a player's active message sender.
+// UnregisterConnection detaches a player's active message sender and notifies lobby
+// subscribers when the connected player count decreases.
 func (m *LobbyManager) UnregisterConnection(playerID string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.senders, playerID)
+	_, existed := m.senders[playerID]
+	if existed {
+		delete(m.senders, playerID)
+	}
+	onlinePlayers := m.onlinePlayersCountLocked()
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	m.mu.Unlock()
+
+	if existed && len(subscribers) > 0 {
+		m.broadcastLobbyPresence(subscribers, totalRooms, onlinePlayers, playerID)
+	}
 }
 
 // SubscribeToLobby marks a player as an active listener for public lobby updates.
@@ -243,23 +263,61 @@ func (m *LobbyManager) broadcast(playerIDs []string, msgType string, payload any
 	}
 }
 
-// broadcastLobbyRemove broadcasts a room removal update to subscribers excluding any listed player IDs.
-func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string, totalRooms int, excludePlayerIDs ...string) {
-	targets := subscribers
-	if len(excludePlayerIDs) > 0 {
-		targets = make([]string, 0, len(subscribers))
-		for _, sub := range subscribers {
-			if !slices.Contains(excludePlayerIDs, sub) {
-				targets = append(targets, sub)
-			}
+// onlinePlayersCountLocked returns the number of currently connected human players.
+// Caller must hold m.mu.
+func (m *LobbyManager) onlinePlayersCountLocked() int {
+	return len(m.senders)
+}
+
+// OnlinePlayers returns the number of currently connected human players across the server.
+func (m *LobbyManager) OnlinePlayers() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.onlinePlayersCountLocked()
+}
+
+// excludeSubscribers returns subscribers excluding any listed player IDs.
+func excludeSubscribers(subscribers []string, excludePlayerIDs ...string) []string {
+	if len(excludePlayerIDs) == 0 {
+		return subscribers
+	}
+	targets := make([]string, 0, len(subscribers))
+	for _, sub := range subscribers {
+		if !slices.Contains(excludePlayerIDs, sub) {
+			targets = append(targets, sub)
 		}
+	}
+	return targets
+}
+
+// broadcastLobbyPresence broadcasts an updated online player count to lobby subscribers.
+func (m *LobbyManager) broadcastLobbyPresence(subscribers []string, totalRooms, onlinePlayers int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
 	}
 
 	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
-		Action:     "remove",
-		RoomID:     roomID,
-		TotalRooms: totalRooms,
-		MaxRooms:   m.maxRooms,
+		Action:        "presence",
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: onlinePlayers,
+	})
+}
+
+// broadcastLobbyRemove broadcasts a room removal update to subscribers excluding any listed player IDs.
+func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string, totalRooms int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
+	}
+
+	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
+		Action:        "remove",
+		RoomID:        roomID,
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: m.OnlinePlayers(),
 	})
 }
 

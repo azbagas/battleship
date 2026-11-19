@@ -276,18 +276,19 @@ Full list of open waiting rooms sent when entering the lobby.
       }
     ],
     "totalRooms": 1,
-    "maxRooms": 10
+    "maxRooms": 10,
+    "onlinePlayers": 2
   }
 }
 ```
 
 #### `lobby.update`
-Real-time differential update when a waiting room is created, joined, cancelled, or closed.
+Real-time differential update when a waiting room is created, joined, cancelled, or closed, or when the connected online player count changes (`action: "presence"`).
 ```json
 {
   "type": "lobby.update",
   "payload": {
-    "action": "upsert", // or "remove"
+    "action": "upsert", // "upsert", "remove", or "presence"
     "room": {
       "id": "r_12345678",
       "hostName": "Admiral Nimitz",
@@ -295,7 +296,8 @@ Real-time differential update when a waiting room is created, joined, cancelled,
     },
     "roomId": "r_12345678",
     "totalRooms": 1,
-    "maxRooms": 10
+    "maxRooms": 10,
+    "onlinePlayers": 2
   }
 }
 ```

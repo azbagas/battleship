@@ -69,14 +69,16 @@ export interface LobbySnapshotPayload {
   rooms: WaitingRoomView[]
   totalRooms: number
   maxRooms: number
+  onlinePlayers?: number
 }
 
 export interface LobbyUpdatePayload {
-  action: 'upsert' | 'remove'
+  action: 'upsert' | 'remove' | 'presence'
   room?: WaitingRoomView
   roomId?: string
   totalRooms: number
   maxRooms: number
+  onlinePlayers?: number
 }
 
 export interface LobbyJoinPayload {

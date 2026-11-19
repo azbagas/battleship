@@ -27,9 +27,10 @@ func (m *LobbyManager) GetLobbySnapshot() LobbySnapshotPayload {
 	})
 
 	return LobbySnapshotPayload{
-		Rooms:      waitingRooms,
-		TotalRooms: m.activeRoomsCountLocked(),
-		MaxRooms:   m.maxRooms,
+		Rooms:         waitingRooms,
+		TotalRooms:    m.activeRoomsCountLocked(),
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: m.onlinePlayersCountLocked(),
 	}
 }
 
@@ -79,6 +80,7 @@ func (m *LobbyManager) CreateRoom(playerID string) (*Room, error) {
 	}
 
 	totalRooms := m.activeRoomsCountLocked()
+	onlinePlayers := m.onlinePlayersCountLocked()
 	subscribers := m.subscriberListLocked()
 	m.mu.Unlock()
 
@@ -86,10 +88,11 @@ func (m *LobbyManager) CreateRoom(playerID string) (*Room, error) {
 
 	m.send(playerID, "room.state", stateView)
 	m.broadcast(subscribers, "lobby.update", LobbyUpdatePayload{
-		Action:     "upsert",
-		Room:       &waitingView,
-		TotalRooms: totalRooms,
-		MaxRooms:   m.maxRooms,
+		Action:        "upsert",
+		Room:          &waitingView,
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: onlinePlayers,
 	})
 
 	return room, nil

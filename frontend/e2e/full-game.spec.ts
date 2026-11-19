@@ -47,19 +47,31 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
   const guestPage = await guestContext.newPage()
 
   try {
-    // 1. Both players land on Home screen, enter display names, and connect
+    // 1. Host lands on Home screen, enters display name, and reaches the Lobby
     await hostPage.goto('/')
-    await guestPage.goto('/')
-
     await hostPage.getByLabel('Callsign / Display Name').fill('Admiral Nimitz')
     await hostPage.getByRole('button', { name: 'Play Battleship' }).click()
+    await expect(hostPage.getByText('Public Battle Lobby')).toBeVisible()
 
+    const countBadge = hostPage.getByTestId('online-player-count')
+    await expect(countBadge).toBeVisible()
+    await expect(countBadge).not.toHaveText(/^0\s*online/i)
+    const initialOnlineText = await countBadge.innerText()
+    const initialCount = Number.parseInt(initialOnlineText, 10)
+    expect(initialCount).toBeGreaterThanOrEqual(1)
+
+    // Guest connects -> both browsers update live to initialCount + 1
+    await guestPage.goto('/')
     await guestPage.getByLabel('Callsign / Display Name').fill('Commander Halsey')
     await guestPage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    // Both reach the Public Battle Lobby
-    await expect(hostPage.getByText('Public Battle Lobby')).toBeVisible()
     await expect(guestPage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(hostPage.getByTestId('online-player-count')).toContainText(
+      String(initialCount + 1),
+    )
+    await expect(guestPage.getByTestId('online-player-count')).toContainText(
+      String(initialCount + 1),
+    )
 
     // 2. Host creates a room; Guest sees it live and joins
     await hostPage.getByRole('button', { name: 'Create Game' }).click()

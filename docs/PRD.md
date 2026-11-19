@@ -159,6 +159,17 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Standard 60s placement, 30s turn, and 60s reconnect grace timers work identically to PvP; refreshing restores the active AI match, and grace expiry ends it as `disconnect_timeout` with the AI winning.
 - Rematch after an `all_sunk` finish immediately begins a new placement phase with a re-randomized AI fleet, and every finished AI match is persisted to SQLite marked as an AI game.
 
+### F-10 Live Online Player Count
+**What:** Real-time indicator in the public lobby header showing how many human players are currently connected across the server.
+
+**User flow:**
+1. When a player enters the public lobby, the header bar displays the current count of connected players next to the connection status badge.
+2. As other players connect to or disconnect from the server (whether browsing the lobby, waiting in a room, or playing a match), the displayed count updates live without refreshing.
+
+**Done when:**
+- The lobby header displays the live count of all connected human players (across lobby and active rooms, excluding AI) next to the connection badge without horizontal overflow on 360 px+ viewports.
+- The count updates automatically in real time as players connect or disconnect, and restores accurately when returning to the lobby from a room or match.
+
 ## Later Versions
 ### v1.1 (Planned)
 - **Match history & replay UI:** Expose persisted match records and shot logs in the UI.

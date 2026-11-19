@@ -104,14 +104,27 @@ describe('App & Session Lifecycle', () => {
       rooms: [],
       totalRooms: 0,
       maxRooms: 10,
+      onlinePlayers: 1,
     })
 
     // Player is now in the Lobby screen
     await waitFor(() => {
       expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
       expect(screen.getByText('Admiral Yi')).toBeInTheDocument()
+      expect(screen.getByTestId('online-player-count')).toHaveTextContent('1')
       expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /Create Game/i })).toBeInTheDocument()
+    })
+
+    ws.receive('lobby.update', {
+      action: 'presence',
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 3,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('online-player-count')).toHaveTextContent('3')
     })
 
     // Verify localStorage was updated

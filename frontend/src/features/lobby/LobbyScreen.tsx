@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bot } from 'lucide-react'
+import { Bot, Users } from 'lucide-react'
 import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
@@ -11,6 +11,7 @@ export const LobbyScreen: React.FC = () => {
     rooms,
     totalRooms,
     maxRooms,
+    onlinePlayers,
     isRoomCapReached,
     createRoom,
     createAIRoom,
@@ -39,7 +40,7 @@ export const LobbyScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
             <div className="flex flex-col sm:items-end text-left sm:text-right">
               <span className="text-xs font-semibold text-white truncate max-w-[150px]">
                 {player?.displayName || 'Commander'}
@@ -52,7 +53,19 @@ export const LobbyScreen: React.FC = () => {
                 Change Name
               </button>
             </div>
-            <ConnectionBadge status={connectionStatus} isConflict={isSessionConflict} />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div
+                data-testid="online-player-count"
+                aria-live="polite"
+                title={`${onlinePlayers} ${onlinePlayers === 1 ? 'player' : 'players'} online`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/70 text-slate-200 text-xs font-medium"
+              >
+                <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+                <span className="font-mono font-semibold text-white">{onlinePlayers}</span>
+                <span className="text-slate-400">online</span>
+              </div>
+              <ConnectionBadge status={connectionStatus} isConflict={isSessionConflict} />
+            </div>
           </div>
         </div>
 

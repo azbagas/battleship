@@ -19,6 +19,7 @@ describe('WaitingRoomScreen', () => {
     rooms: [],
     totalRooms: 1,
     maxRooms: 10,
+    onlinePlayers: 1,
     activeRoom: mockActiveRoom,
     isCreating: false,
     isCreatingAI: false,

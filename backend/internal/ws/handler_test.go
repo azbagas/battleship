@@ -69,6 +69,20 @@ func readEnvelope(t *testing.T, ctx context.Context, conn *websocket.Conn) (Mess
 	return env.Type, env.Payload
 }
 
+func readNonPresenceEnvelope(t *testing.T, ctx context.Context, conn *websocket.Conn) (MessageType, json.RawMessage) {
+	t.Helper()
+	for {
+		typ, payload := readEnvelope(t, ctx, conn)
+		if typ == TypeLobbyUpdate {
+			var upd lobby.LobbyUpdatePayload
+			if err := json.Unmarshal(payload, &upd); err == nil && upd.Action == "presence" {
+				continue
+			}
+		}
+		return typ, payload
+	}
+}
+
 func connectAndHandshake(t *testing.T, ctx context.Context, serverURL string, name string, sessionToken string) (*websocket.Conn, HelloOKPayload, lobby.LobbySnapshotPayload) {
 	t.Helper()
 	conn := dialWS(t, ctx, serverURL)
@@ -355,7 +369,7 @@ func TestWebSocket_LobbyLifecycle(t *testing.T) {
 	_ = conn1.Write(ctx, websocket.MessageText, createMsg)
 
 	// Alice receives room.state (waiting)
-	msgType1, payload1 := readEnvelope(t, ctx, conn1)
+	msgType1, payload1 := readNonPresenceEnvelope(t, ctx, conn1)
 	if msgType1 != TypeRoomState {
 		t.Fatalf("expected %s for host Alice, got %s (payload: %s)", TypeRoomState, msgType1, string(payload1))
 	}
@@ -366,7 +380,7 @@ func TestWebSocket_LobbyLifecycle(t *testing.T) {
 	}
 
 	// Bob receives lobby.update (action: upsert)
-	msgType2, payload2 := readEnvelope(t, ctx, conn2)
+	msgType2, payload2 := readNonPresenceEnvelope(t, ctx, conn2)
 	if msgType2 != TypeLobbyUpdate {
 		t.Fatalf("expected %s for Bob, got %s (payload: %s)", TypeLobbyUpdate, msgType2, string(payload2))
 	}
@@ -421,18 +435,18 @@ func TestWebSocket_HostCancel(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
 
-	_, pHost := readEnvelope(t, ctx, connHost) // room.state
+	_, pHost := readNonPresenceEnvelope(t, ctx, connHost) // room.state
 	var roomState lobby.RoomStateView
 	_ = json.Unmarshal(pHost, &roomState)
 
-	_, _ = readEnvelope(t, ctx, connBrowser) // lobby.update (upsert)
+	_, _ = readNonPresenceEnvelope(t, ctx, connBrowser) // lobby.update (upsert)
 
 	// Host cancels
 	cancelMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCancel, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, cancelMsg)
 
 	// Host receives lobby.snapshot
-	mTypeH, pH := readEnvelope(t, ctx, connHost)
+	mTypeH, pH := readNonPresenceEnvelope(t, ctx, connHost)
 	if mTypeH != TypeLobbySnapshot {
 		t.Fatalf("expected %s for host after cancel, got %s", TypeLobbySnapshot, mTypeH)
 	}
@@ -556,16 +570,16 @@ func TestWebSocket_RoomCap(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 
 	_ = c1.Write(ctx, websocket.MessageText, createMsg)
-	t1, _ := readEnvelope(t, ctx, c1)
+	t1, _ := readNonPresenceEnvelope(t, ctx, c1)
 	if t1 != TypeRoomState {
 		t.Fatalf("p1 expected room.state, got %s", t1)
 	}
 
 	_ = c2.Write(ctx, websocket.MessageText, createMsg)
-	t2, _ := readEnvelope(t, ctx, c2)
+	t2, _ := readNonPresenceEnvelope(t, ctx, c2)
 	// c2 might have received lobby.update for c1's creation first!
 	if t2 == TypeLobbyUpdate {
-		t2, _ = readEnvelope(t, ctx, c2)
+		t2, _ = readNonPresenceEnvelope(t, ctx, c2)
 	}
 	if t2 != TypeRoomState {
 		t.Fatalf("p2 expected room.state, got %s", t2)
@@ -573,10 +587,10 @@ func TestWebSocket_RoomCap(t *testing.T) {
 
 	// 3rd room should hit ROOM_CAP_REACHED
 	_ = c3.Write(ctx, websocket.MessageText, createMsg)
-	t3, p3 := readEnvelope(t, ctx, c3)
+	t3, p3 := readNonPresenceEnvelope(t, ctx, c3)
 	// Drain any lobby.updates
 	for t3 == TypeLobbyUpdate {
-		t3, p3 = readEnvelope(t, ctx, c3)
+		t3, p3 = readNonPresenceEnvelope(t, ctx, c3)
 	}
 
 	if t3 != TypeError {
@@ -605,7 +619,7 @@ func TestWebSocket_ReadyUpFlow(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
 
-	typ, pBytes := readEnvelope(t, ctx, connHost)
+	typ, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	if typ != TypeRoomState {
 		t.Fatalf("expected room.state for host, got %s", typ)
 	}
@@ -713,13 +727,13 @@ func TestWebSocket_ReadyUp_GuestLeave(t *testing.T) {
 
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
 	_ = connGuest.Write(ctx, websocket.MessageText, joinMsg)
@@ -774,13 +788,13 @@ func TestWebSocket_ReadyUp_HostLeave(t *testing.T) {
 
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
 	_ = connGuest.Write(ctx, websocket.MessageText, joinMsg)
@@ -823,13 +837,13 @@ func TestWebSocket_PlacementSubmitAndMutualConfirmation(t *testing.T) {
 	// Host creates room
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	// Guest joins
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
@@ -1292,7 +1306,7 @@ func TestHandler_ReconnectInPlacementRestoresState(t *testing.T) {
 	// 2. Host creates room
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pCreate := readEnvelope(t, ctx, connHost)
+	_, pCreate := readNonPresenceEnvelope(t, ctx, connHost)
 	var roomStateHost lobby.RoomStateView
 	_ = json.Unmarshal(pCreate, &roomStateHost)
 	roomID := roomStateHost.RoomID
@@ -2370,6 +2384,74 @@ func TestWebSocket_CreateAIRoomAndBattleTurn(t *testing.T) {
 			if sr.By == lobby.AIPlayerID {
 				break
 			}
+		}
+	}
+}
+
+func TestWebSocket_LobbyOnlinePlayerCount(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _, _ := setupTestServerWithHandlerOpts(t, []HandlerOption{WithRateLimit(100, 100)})
+
+	// 1. Alice connects -> initial lobby.snapshot has onlinePlayers=1
+	connAlice, _, snapAlice := connectAndHandshake(t, ctx, server.URL, "Alice", "")
+	defer func() { _ = connAlice.Close(websocket.StatusNormalClosure, "done") }()
+	if snapAlice.OnlinePlayers != 1 {
+		t.Fatalf("expected Alice snapshot onlinePlayers=1, got %d", snapAlice.OnlinePlayers)
+	}
+
+	// 2. Bob connects -> Alice receives lobby.update presence (onlinePlayers=2), Bob gets snapshot with 2
+	connBob, _, snapBob := connectAndHandshake(t, ctx, server.URL, "Bob", "")
+	if snapBob.OnlinePlayers != 2 {
+		t.Fatalf("expected Bob snapshot onlinePlayers=2, got %d", snapBob.OnlinePlayers)
+	}
+
+	typ, payload := readEnvelope(t, ctx, connAlice)
+	if typ != TypeLobbyUpdate {
+		t.Fatalf("expected Alice to receive %s, got %s", TypeLobbyUpdate, typ)
+	}
+	var updJoin lobby.LobbyUpdatePayload
+	if err := json.Unmarshal(payload, &updJoin); err != nil {
+		t.Fatalf("unmarshal lobby.update: %v", err)
+	}
+	if updJoin.Action != "presence" || updJoin.OnlinePlayers != 2 {
+		t.Fatalf("expected presence update onlinePlayers=2, got %+v", updJoin)
+	}
+
+	// 3. Bob starts an AI match -> Alice receives remove/totalRooms update still showing onlinePlayers=2 (AI excluded)
+	createAIMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: map[string]any{}})
+	if err := connBob.Write(ctx, websocket.MessageText, createAIMsg); err != nil {
+		t.Fatalf("write lobby.createAI: %v", err)
+	}
+	typAI, payloadAI := readEnvelope(t, ctx, connAlice)
+	if typAI != TypeLobbyUpdate {
+		t.Fatalf("expected Alice to receive %s after AI room creation, got %s", TypeLobbyUpdate, typAI)
+	}
+	var updAI lobby.LobbyUpdatePayload
+	if err := json.Unmarshal(payloadAI, &updAI); err != nil {
+		t.Fatalf("unmarshal AI lobby.update: %v", err)
+	}
+	if updAI.OnlinePlayers != 2 {
+		t.Fatalf("expected onlinePlayers=2 (AI excluded), got %d", updAI.OnlinePlayers)
+	}
+
+	// 4. Bob disconnects -> Alice receives lobby.update presence with onlinePlayers=1
+	_ = connBob.Close(websocket.StatusNormalClosure, "bob leaving")
+	for {
+		typDisc, payloadDisc := readEnvelope(t, ctx, connAlice)
+		if typDisc != TypeLobbyUpdate {
+			continue
+		}
+		var updDisc lobby.LobbyUpdatePayload
+		if err := json.Unmarshal(payloadDisc, &updDisc); err != nil {
+			t.Fatalf("unmarshal disconnect lobby.update: %v", err)
+		}
+		if updDisc.Action == "presence" {
+			if updDisc.OnlinePlayers != 1 {
+				t.Fatalf("expected onlinePlayers=1 after Bob disconnect, got %d", updDisc.OnlinePlayers)
+			}
+			break
 		}
 	}
 }

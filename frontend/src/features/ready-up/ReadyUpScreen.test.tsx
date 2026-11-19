@@ -39,6 +39,7 @@ describe('ReadyUpScreen', () => {
     rooms: [],
     totalRooms: 1,
     maxRooms: 10,
+    onlinePlayers: 2,
     activeRoom: baseRoom,
     isCreating: false,
     isCreatingAI: false,
