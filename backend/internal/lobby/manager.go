@@ -212,17 +212,12 @@ func (m *LobbyManager) playerDisplayName(playerID, fallback string) string {
 	return fallback
 }
 
-// activeRoomsCountLocked returns the number of active rooms (waiting or in-play).
-// Concluded matches in PhaseFinished do not count toward active room capacity.
+// activeRoomsCountLocked returns the total number of existing rooms (waiting, in-play,
+// or finished with players still present). A room remains counted until it is deleted
+// once all players leave or disconnect.
 // Caller must hold m.mu.
 func (m *LobbyManager) activeRoomsCountLocked() int {
-	count := 0
-	for _, r := range m.rooms {
-		if r.Phase != PhaseFinished {
-			count++
-		}
-	}
-	return count
+	return len(m.rooms)
 }
 
 // subscriberListLocked returns a snapshot slice of subscribed player IDs.
@@ -425,7 +420,8 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 	return view
 }
 
-// TotalRooms returns the total number of registered active rooms (waiting and in-play).
+// TotalRooms returns the total number of existing rooms counting toward capacity
+// (waiting, in-play, and finished rooms that still have players present).
 func (m *LobbyManager) TotalRooms() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

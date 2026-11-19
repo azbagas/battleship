@@ -253,23 +253,22 @@ func TestFinishedMatch_ReturnToLobbyActiveRoomsCountAndUpdate(t *testing.T) {
 		t.Fatalf("host LeaveRoom failed: %v", err)
 	}
 
-	// Host should receive lobby.snapshot showing 0 active rooms
+	// Host should receive lobby.snapshot showing 1 active room while guest remains on game over screen
 	hostSnapshots := filterMessages(sHost, "lobby.snapshot")
 	if len(hostSnapshots) != 1 {
 		t.Fatalf("expected 1 lobby.snapshot to host, got %d", len(hostSnapshots))
 	}
 	snap := hostSnapshots[0].payload.(LobbySnapshotPayload)
-	if snap.TotalRooms != 0 {
-		t.Errorf("expected host to see 0 active rooms in lobby.snapshot, got %d", snap.TotalRooms)
+	if snap.TotalRooms != 1 {
+		t.Errorf("expected host to see 1 active room in lobby.snapshot while guest remains, got %d", snap.TotalRooms)
 	}
 
-	// The room still exists in memory because Guest has not left yet
+	// The room still exists in memory and counts toward capacity because Guest has not left yet
 	if mgr.TotalRoomsInMemory() != 1 {
 		t.Errorf("expected 1 room in memory while guest remains on game over screen, got %d", mgr.TotalRoomsInMemory())
 	}
-	// But active rooms count is 0
-	if mgr.TotalRooms() != 0 {
-		t.Errorf("expected 0 active rooms, got %d", mgr.TotalRooms())
+	if mgr.TotalRooms() != 1 {
+		t.Errorf("expected 1 active room while guest remains on game over screen, got %d", mgr.TotalRooms())
 	}
 
 	sHost.reset()
@@ -390,5 +389,38 @@ func TestRematch_DisconnectWithoutOfferNotifiesRemainingPlayer(t *testing.T) {
 	// Subsequent rematch attempt by host must fail with ErrOpponentNotPresent
 	if err := mgr.AcceptRematch(pHost.ID); !errors.Is(err, ErrOpponentNotPresent) {
 		t.Errorf("expected ErrOpponentNotPresent after guest disconnected, got %v", err)
+	}
+}
+
+func TestFinishedMatch_CountsTowardRoomCapUntilDeleted(t *testing.T) {
+	reg, mgr, _, pHost, pGuest, _, _, _ := setupFinishedMatch(t)
+	mgr.mu.Lock()
+	mgr.maxRooms = 1
+	mgr.mu.Unlock()
+
+	pOther, err := reg.CreatePlayer("Other")
+	if err != nil {
+		t.Fatalf("CreatePlayer failed: %v", err)
+	}
+
+	// Finished room still counts toward the 1-room cap while both players are present
+	if _, err := mgr.CreateRoom(pOther.ID); !errors.Is(err, ErrRoomCapReached) {
+		t.Fatalf("expected ErrRoomCapReached while finished room still has both players, got %v", err)
+	}
+
+	// Still counts while one player remains on the game-over screen
+	if err := mgr.LeaveRoom(pHost.ID); err != nil {
+		t.Fatalf("host LeaveRoom failed: %v", err)
+	}
+	if _, err := mgr.CreateRoom(pOther.ID); !errors.Is(err, ErrRoomCapReached) {
+		t.Fatalf("expected ErrRoomCapReached while guest remains in finished room, got %v", err)
+	}
+
+	// Once both players have left and the room is deleted, a new room can be created
+	if err := mgr.LeaveRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest LeaveRoom failed: %v", err)
+	}
+	if _, err := mgr.CreateRoom(pOther.ID); err != nil {
+		t.Fatalf("expected CreateRoom to succeed after finished room deleted, got %v", err)
 	}
 }

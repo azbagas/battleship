@@ -46,7 +46,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Lobby list updates live without manual refresh whenever waiting rooms are created, joined, cancelled, or expired.
 - A player can only be in one active room/game at a time.
 - Joining a room is atomic: if two players click **Join** simultaneously, exactly one enters and the other sees a clear "game no longer available" message.
-- Up to 10 total rooms (waiting or in-play) can exist at once; when the cap is reached, **Create game** is disabled with an explanatory message.
+- Up to 10 total rooms (waiting, in-play, or finished with players still on the post-game screen) can exist at once—a room continues to count toward the cap until all players have left or disconnected; when the cap is reached, **Create game** is disabled with an explanatory message.
 - A waiting room is removed immediately if the host leaves or cancels, or after the 60-second grace period if the host disconnects.
 
 ### F-03 Pre-Game Ready-Up
