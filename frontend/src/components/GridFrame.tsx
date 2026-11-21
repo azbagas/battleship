@@ -10,7 +10,13 @@ export interface GridFrameProps {
   labelColorClass: string
   /** Border and inner-shadow classes for the matrix container. */
   matrixClassName: string
+  /** Extra classes for the 10-column matrix grid container (e.g., cursor styles). */
+  matrixGridClassName?: string
+  /** Ref attached to the 10-column matrix grid container for coordinate resolution. */
+  matrixRef?: React.Ref<HTMLDivElement>
   onMatrixMouseLeave?: () => void
+  onMatrixClick?: (e: React.MouseEvent<HTMLDivElement>) => void
+  onMatrixMouseMove?: (e: React.MouseEvent<HTMLDivElement>) => void
   /** Overlay layers and the 100 cells, rendered inside the 10-column grid. */
   children: React.ReactNode
 }
@@ -21,7 +27,11 @@ export const GridFrame: React.FC<GridFrameProps> = ({
   rowSizeClass,
   labelColorClass,
   matrixClassName,
+  matrixGridClassName = '',
+  matrixRef,
   onMatrixMouseLeave,
+  onMatrixClick,
+  onMatrixMouseMove,
   children,
 }) => (
   <div className="relative inline-block select-none overflow-x-auto max-w-full">
@@ -52,8 +62,11 @@ export const GridFrame: React.FC<GridFrameProps> = ({
         className={`relative p-1 rounded-xl bg-slate-950/90 ${matrixClassName} overflow-hidden`}
       >
         <div
-          className="relative grid grid-cols-10 gap-0.5 sm:gap-1"
+          ref={matrixRef}
+          className={`relative grid grid-cols-10 gap-0.5 sm:gap-1 ${matrixGridClassName}`}
           onMouseLeave={onMatrixMouseLeave}
+          onClick={onMatrixClick}
+          onMouseMove={onMatrixMouseMove}
         >
           {children}
         </div>

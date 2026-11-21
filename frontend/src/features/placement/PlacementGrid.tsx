@@ -2,7 +2,7 @@ import React from 'react'
 import { GridFrame } from '../../components/GridFrame'
 import { GridShipOverlay } from '../../components/ShipSvg'
 import { Coord, PlacedShip, ShipType } from '../../types/protocol'
-import { COLUMN_LABELS, ROW_LABELS } from '../../utils/placement'
+import { COLUMN_LABELS, ROW_LABELS, resolveGridCoordFromPoint } from '../../utils/placement'
 import { HoverPreview } from './usePlacementFleet'
 
 export interface PlacementGridProps {
@@ -14,12 +14,13 @@ export interface PlacementGridProps {
   focusedCoord: Coord
   isKeyboardNav: boolean
   isFleetConfirmed: boolean
+  isDragging: boolean
+  matrixRef: React.Ref<HTMLDivElement>
   onFocusCell: (coord: Coord) => void
   onCellClick: (x: number, y: number) => void
   onCellHover: (x: number, y: number) => void
   onHoverLeave: () => void
-  onCellDragOver: (x: number, y: number, e: React.DragEvent) => void
-  onCellDrop: (x: number, y: number, e: React.DragEvent) => void
+  onCellPointerDown: (type: ShipType, coord: Coord, e: React.PointerEvent) => void
 }
 
 const KBD = 'px-1 py-0.5 bg-slate-800 rounded text-cyan-300'
@@ -34,29 +35,64 @@ export const PlacementGrid: React.FC<PlacementGridProps> = ({
   focusedCoord,
   isKeyboardNav,
   isFleetConfirmed,
+  isDragging,
+  matrixRef,
   onFocusCell,
   onCellClick,
   onCellHover,
   onHoverLeave,
-  onCellDragOver,
-  onCellDrop,
-}) => (
-  <div className="lg:col-span-7 bg-slate-900/90 backdrop-blur-md rounded-2xl p-2.5 sm:p-4 md:p-6 shadow-2xl border border-slate-800 flex flex-col items-center">
-    <div className="w-full flex items-center justify-between mb-4">
-      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-        <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-        Ocean Grid (10×10)
-      </h2>
-      <span className="text-xs font-mono text-slate-400">{ships.length}/5 Ships Deployed</span>
-    </div>
+  onCellPointerDown,
+}) => {
+  // Only resolve clicks/hovers that land directly on the matrix gap rather than bubbling from a cell button.
+  const resolveGapCoord = (e: React.MouseEvent<HTMLDivElement>): Coord | null => {
+    if (isFleetConfirmed || e.target !== e.currentTarget) {
+      return null
+    }
+    return (
+      resolveGridCoordFromPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()) ??
+      hoverPreview?.ship.origin ??
+      null
+    )
+  }
 
-    <GridFrame
-      colSizeClass="md:w-10 md:h-7"
-      rowSizeClass="md:h-10"
-      labelColorClass="text-cyan-400/80"
-      matrixClassName="border border-cyan-500/30 shadow-[inset_0_0_28px_rgba(6,182,212,0.12)]"
-      onMatrixMouseLeave={onHoverLeave}
-    >
+  return (
+    <div className="lg:col-span-7 bg-slate-900/90 backdrop-blur-md rounded-2xl p-2.5 sm:p-4 md:p-6 shadow-2xl border border-slate-800 flex flex-col items-center">
+      <div className="w-full flex items-center justify-between mb-4">
+        <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+          Ocean Grid (10×10)
+        </h2>
+        <span className="text-xs font-mono text-slate-400">{ships.length}/5 Ships Deployed</span>
+      </div>
+
+      <GridFrame
+        colSizeClass="md:w-10 md:h-7"
+        rowSizeClass="md:h-10"
+        labelColorClass="text-cyan-400/80"
+        matrixClassName="border border-cyan-500/30 shadow-[inset_0_0_28px_rgba(6,182,212,0.12)]"
+        matrixGridClassName={
+          isFleetConfirmed ? 'cursor-not-allowed' : isDragging ? 'cursor-grabbing' : 'cursor-pointer'
+        }
+        matrixRef={matrixRef}
+        onMatrixMouseLeave={() => {
+          if (!isDragging) {
+            onHoverLeave()
+          }
+        }}
+        onMatrixMouseMove={(e) => {
+          if (isDragging) return
+          const coord = resolveGapCoord(e)
+          if (coord) {
+            onCellHover(coord.x, coord.y)
+          }
+        }}
+        onMatrixClick={(e) => {
+          const coord = resolveGapCoord(e)
+          if (coord) {
+            onCellClick(coord.x, coord.y)
+          }
+        }}
+      >
       <GridShipOverlay
         ships={ships}
         selectedShipType={selectedShipType}
@@ -105,12 +141,25 @@ export const PlacementGrid: React.FC<PlacementGridProps> = ({
                 occupied ? `, ${occupied.ship.type}` : ''
               }`}
               onClick={() => onCellClick(x, y)}
-              onMouseEnter={() => onCellHover(x, y)}
-              onDragOver={(e) => onCellDragOver(x, y, e)}
-              onDrop={(e) => onCellDrop(x, y, e)}
+              onMouseEnter={() => {
+                if (!isDragging) {
+                  onCellHover(x, y)
+                }
+              }}
+              onPointerDown={(e) => {
+                if (occupied && !isFleetConfirmed) {
+                  onCellPointerDown(occupied.ship.type, { x, y }, e)
+                }
+              }}
               disabled={isFleetConfirmed}
               className={`w-[26px] h-[26px] sm:w-8 sm:h-8 md:w-10 md:h-10 rounded border text-[9px] sm:text-[10px] font-mono flex items-center justify-center transition-all duration-150 relative z-10 ${cellBg} ${
-                isFleetConfirmed ? 'cursor-not-allowed opacity-90' : 'cursor-pointer'
+                isFleetConfirmed
+                  ? 'cursor-not-allowed opacity-90'
+                  : isDragging
+                    ? 'cursor-grabbing'
+                    : occupied
+                      ? 'cursor-grab'
+                      : 'cursor-pointer'
               } ${focusRing}`}
             >
               {occupied && occupied.index === 0 && (
@@ -120,25 +169,26 @@ export const PlacementGrid: React.FC<PlacementGridProps> = ({
           )
         }),
       )}
-    </GridFrame>
+      </GridFrame>
 
-    <div className="mt-4 text-center text-xs text-slate-400">
-      {isFleetConfirmed ? (
-        <span className="text-cyan-400 font-semibold">
-          Fleet confirmed and locked. Standing by for combat launch...
-        </span>
-      ) : selectedShipType ? (
-        <span>
-          Selected: <strong className="text-white uppercase">{selectedShipType}</strong>. Tap or
-          press <kbd className={KBD}>Enter</kbd> to place, or press <kbd className={KBD}>R</kbd> to
-          rotate.
-        </span>
-      ) : (
-        <span>
-          Click, drag, or use <kbd className={KBD}>1–5</kbd> + <kbd className={KBD}>Arrows</kbd> to
-          deploy fleet. Press <kbd className={KBD}>C</kbd> to confirm.
-        </span>
-      )}
+      <div className="mt-4 text-center text-xs text-slate-400">
+        {isFleetConfirmed ? (
+          <span className="text-cyan-400 font-semibold">
+            Fleet confirmed and locked. Standing by for combat launch...
+          </span>
+        ) : selectedShipType ? (
+          <span>
+            Selected: <strong className="text-white uppercase">{selectedShipType}</strong>. Tap or
+            press <kbd className={KBD}>Enter</kbd> to place, or press <kbd className={KBD}>R</kbd>{' '}
+            to rotate.
+          </span>
+        ) : (
+          <span>
+            Click, drag, or use <kbd className={KBD}>1–5</kbd> + <kbd className={KBD}>Arrows</kbd>{' '}
+            to deploy fleet. Press <kbd className={KBD}>C</kbd> to confirm.
+          </span>
+        )}
+      </div>
     </div>
-  </div>
-)
+  )
+}

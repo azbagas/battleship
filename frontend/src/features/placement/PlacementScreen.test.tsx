@@ -146,15 +146,22 @@ describe('PlacementScreen', () => {
     renderComponent(lobby)
 
     const rotateBtn = screen.getByRole('button', { name: /Rotate/i })
-    expect(rotateBtn.textContent).toContain('Rotate (H)')
+    expect(rotateBtn.textContent).toContain('Rotate (R)')
 
-    // Click rotate button -> toggles to Vertical (V)
+    // Click rotate button -> toggles to Vertical, so Destroyer places at A1..A2
     fireEvent.click(rotateBtn)
-    expect(rotateBtn.textContent).toContain('Rotate (V)')
+    fireEvent.click(screen.getByText('Destroyer'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cell A1' }))
+    expect(screen.getByRole('button', { name: /Cell A1, destroyer/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Cell A2, destroyer/i })).toBeDefined()
 
-    // Press 'r' key -> toggles back to Horizontal (H)
+    // Press 'r' key -> toggles back to Horizontal, so Cruiser places at C1..E1
     fireEvent.keyDown(window, { key: 'r' })
-    expect(rotateBtn.textContent).toContain('Rotate (H)')
+    fireEvent.click(screen.getByText('Cruiser'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cell C1' }))
+    expect(screen.getByRole('button', { name: /Cell C1, cruiser/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Cell D1, cruiser/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Cell E1, cruiser/i })).toBeDefined()
   })
 
   it('places all 5 ships on Randomize and enables Confirm Fleet', () => {
@@ -260,5 +267,158 @@ describe('PlacementScreen', () => {
     fireEvent.keyDown(window, { key: 'c' })
 
     expect(submitFleetMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('places a selected ship when clicking on the grid gap area', () => {
+    const lobby = createMockLobby()
+    renderComponent(lobby)
+
+    fireEvent.click(screen.getByText('Destroyer'))
+
+    const cellA1 = screen.getByRole('button', { name: 'Cell A1' })
+    const matrix = cellA1.parentElement as HTMLElement
+    vi.spyOn(matrix, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 400,
+      width: 400,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    // Click directly on the matrix gap around C5 (x=2 -> [80..120), y=4 -> [160..200))
+    fireEvent.mouseMove(matrix, { clientX: 98, clientY: 198 })
+    fireEvent.click(matrix, { clientX: 98, clientY: 198 })
+
+    expect(screen.getByRole('button', { name: /Cell C5, destroyer/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Cell D5, destroyer/i })).toBeDefined()
+    expect(screen.getByText('1/5 Ships Deployed')).toBeDefined()
+  })
+
+  const dispatchPointer = (
+    target: Window | Element,
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+    props: {
+      clientX: number
+      clientY: number
+      pointerId?: number
+      button?: number
+      pointerType?: string
+    },
+  ) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: props.clientX,
+      clientY: props.clientY,
+      button: props.button ?? 0,
+    })
+    Object.assign(event, {
+      pointerId: props.pointerId ?? 1,
+      pointerType: props.pointerType ?? 'mouse',
+    })
+    fireEvent(target, event)
+  }
+
+  it('supports pointer dragging and dropping on the grid gap area', () => {
+    const lobby = createMockLobby()
+    renderComponent(lobby)
+
+    const carrierDockItem = screen.getByText('Carrier').closest('[class*="rounded-xl"]') as HTMLElement
+
+    const cellA1 = screen.getByRole('button', { name: 'Cell A1' })
+    const matrix = cellA1.parentElement as HTMLElement
+    vi.spyOn(matrix, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 400,
+      width: 400,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    // Start pointer drag from Carrier in dock, move across threshold onto the gap at B3 (x=1, y=2)
+    dispatchPointer(carrierDockItem, 'pointerdown', { clientX: 500, clientY: 200 })
+    dispatchPointer(window, 'pointermove', { clientX: 60, clientY: 118 })
+    dispatchPointer(window, 'pointerup', { clientX: 60, clientY: 118 })
+
+    expect(screen.getByRole('button', { name: /Cell B3, carrier/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /Cell F3, carrier/i })).toBeDefined()
+    expect(screen.getByText('1/5 Ships Deployed')).toBeDefined()
+  })
+
+  it('ignores gap clicks when the fleet is already confirmed', () => {
+    const lobby = createMockLobby({
+      isFleetConfirmed: true,
+      ownFleet: [
+        { type: 'carrier', origin: { x: 0, y: 0 }, orientation: 'horizontal' },
+        { type: 'battleship', origin: { x: 0, y: 1 }, orientation: 'horizontal' },
+        { type: 'cruiser', origin: { x: 0, y: 2 }, orientation: 'horizontal' },
+        { type: 'submarine', origin: { x: 0, y: 3 }, orientation: 'horizontal' },
+        { type: 'destroyer', origin: { x: 0, y: 4 }, orientation: 'horizontal' },
+      ],
+    })
+    renderComponent(lobby)
+
+    const cellA1 = screen.getByRole('button', { name: /Cell A1, carrier/i })
+    const matrix = cellA1.parentElement as HTMLElement
+    const getRectSpy = vi.spyOn(matrix, 'getBoundingClientRect')
+
+    fireEvent.click(matrix, { clientX: 100, clientY: 100 })
+    expect(getRectSpy).not.toHaveBeenCalled()
+  })
+
+  it('allows dragging an already-placed ship directly from the grid and rotating with R mid-drag', () => {
+    const lobby = createMockLobby()
+    renderComponent(lobby)
+
+    // Place Destroyer (2 cells) at B2..C2
+    fireEvent.click(screen.getByText('Destroyer'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cell B2' }))
+
+    const cellA1 = screen.getByRole('button', { name: 'Cell A1' })
+    const matrix = cellA1.parentElement as HTMLElement
+    vi.spyOn(matrix, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 400,
+      width: 400,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    const cellC2 = screen.getByRole('button', { name: /Cell C2, destroyer/i })
+
+    // Grab the second segment (C2, offset x=1 -> after R rotation offset becomes y=1)
+    dispatchPointer(cellC2, 'pointerdown', { clientX: 100, clientY: 60 })
+    // Move to E4 (x=4 -> [160..200), y=3 -> [120..160))
+    dispatchPointer(window, 'pointermove', { clientX: 180, clientY: 140 })
+
+    // Press R while dragging to rotate horizontal -> vertical
+    fireEvent.keyDown(window, { key: 'r' })
+
+    // Drop on E4: origin pivots to (4, 3 - 1) = (4, 2) vertical -> E3..E4
+    dispatchPointer(window, 'pointerup', { clientX: 180, clientY: 140 })
+
+    // Browsers emit a trailing click at the lowest common ancestor (matrix) after pointerup across cells;
+    // ensure it is suppressed so the placed ship is not immediately re-selected in yellow.
+    fireEvent.click(matrix, { clientX: 180, clientY: 140 })
+
+    const cellE3 = screen.getByRole('button', { name: /Cell E3, destroyer/i })
+    expect(cellE3).toBeDefined()
+    expect(cellE3.className).not.toContain('border-amber-400/70')
+    expect(screen.queryByText(/Selected:/i)).toBeNull()
+    expect(screen.getByRole('button', { name: /Cell E4, destroyer/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Cell B2' })).toBeDefined()
+    expect(screen.getByText('1/5 Ships Deployed')).toBeDefined()
   })
 })

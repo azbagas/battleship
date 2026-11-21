@@ -1,11 +1,9 @@
 import React from 'react'
-import { Orientation } from '../../types/protocol'
 
 export interface PlacementControlsProps {
   isFleetConfirmed: boolean
   isFleetComplete: boolean
   shipCount: number
-  currentOrientation: Orientation
   onRotate: () => void
   onRandomize: () => void
   onReset: () => void
@@ -20,7 +18,6 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
   isFleetConfirmed,
   isFleetComplete,
   shipCount,
-  currentOrientation,
   onRotate,
   onRandomize,
   onReset,
@@ -48,7 +45,7 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
         >
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
         </svg>
-        <span>Rotate ({currentOrientation === 'horizontal' ? 'H' : 'V'})</span>
+        <span>Rotate (R)</span>
       </button>
 
       <button

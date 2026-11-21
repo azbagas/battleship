@@ -11,6 +11,7 @@ export interface PlacementShortcutsOptions {
   onCellActivate: (x: number, y: number) => void
   onConfirm: () => void
   onSelectShip: (type: ShipType | null) => void
+  onCancelDrag?: () => void
   /** Called when a shortcut starts keyboard-driven interaction (1-5). */
   onKeyboardUse: () => void
 }
@@ -24,6 +25,7 @@ export function usePlacementShortcuts({
   onCellActivate,
   onConfirm,
   onSelectShip,
+  onCancelDrag,
   onKeyboardUse,
 }: PlacementShortcutsOptions) {
   useEffect(() => {
@@ -57,6 +59,7 @@ export function usePlacementShortcuts({
       if (e.key === 'Escape') {
         e.preventDefault()
         onSelectShip(null)
+        onCancelDrag?.()
         return
       }
 
@@ -76,6 +79,7 @@ export function usePlacementShortcuts({
     onCellActivate,
     onConfirm,
     onSelectShip,
+    onCancelDrag,
     onKeyboardUse,
   ])
 }

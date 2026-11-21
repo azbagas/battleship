@@ -1,11 +1,13 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { OpponentDisconnectBanner } from '../../components/OpponentDisconnectBanner'
 import { ReconnectingBanner } from '../../components/ReconnectingBanner'
+import { ShipSvg } from '../../components/ShipSvg'
 import { useCountdown } from '../../hooks/useCountdown'
 import { useGridKeyboardNav } from '../../hooks/useGridKeyboardNav'
+import { SHIP_SIZES } from '../../utils/placement'
 import { getRoomParticipants } from '../../utils/roomParticipants'
 import { FleetDock } from './FleetDock'
 import { PlacementControls } from './PlacementControls'
@@ -13,6 +15,7 @@ import { PlacementGrid } from './PlacementGrid'
 import { PlacementHeader } from './PlacementHeader'
 import { usePlacementFleet } from './usePlacementFleet'
 import { usePlacementShortcuts } from './usePlacementShortcuts'
+import { useShipPointerDrag } from './useShipPointerDrag'
 
 const PLACEMENT_SECONDS = 60
 
@@ -37,6 +40,8 @@ export const PlacementScreen: React.FC = () => {
   // The keyboard focus ring and preview only show while the player is navigating by keyboard.
   const [isKeyboardNav, setIsKeyboardNav] = useState<boolean>(false)
   const markKeyboardNav = useCallback(() => setIsKeyboardNav(true), [])
+  const clearKeyboardNav = useCallback(() => setIsKeyboardNav(false), [])
+  const matrixRef = useRef<HTMLDivElement | null>(null)
 
   const secondsRemaining = useCountdown(placementDeadline, PLACEMENT_SECONDS, { intervalMs: 500 })
   const { role, playerName, opponentName } = getRoomParticipants(activeRoom)
@@ -54,6 +59,17 @@ export const PlacementScreen: React.FC = () => {
     keyboardCoord: isKeyboardNav ? focusedCoord : null,
   })
 
+  const pointerDrag = useShipPointerDrag({
+    enabled: !isFleetConfirmed,
+    matrixRef,
+    draggedShipType: fleet.draggedShipType,
+    onStartDrag: fleet.startShipDrag,
+    onHoverGrid: fleet.setHoveredCoord,
+    onDropGrid: fleet.finishShipDrag,
+    onCancelDrag: fleet.cancelShipDrag,
+    onPointerDragActivate: clearKeyboardNav,
+  })
+
   usePlacementShortcuts({
     isFleetConfirmed,
     isFleetComplete: fleet.isFleetComplete,
@@ -62,13 +78,20 @@ export const PlacementScreen: React.FC = () => {
     onCellActivate: fleet.handleCellClick,
     onConfirm: fleet.handleConfirm,
     onSelectShip: fleet.setSelectedShipType,
+    onCancelDrag: fleet.cancelShipDrag,
     onKeyboardUse: markKeyboardNav,
   })
 
   const { setHoveredCoord } = fleet
+  const isDragging = fleet.draggedShipType !== null
+  const floatingShipSize = fleet.draggedShipType ? SHIP_SIZES[fleet.draggedShipType] : 0
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-1 sm:px-4 py-3 sm:py-4 space-y-4">
+    <div
+      className={`w-full max-w-5xl mx-auto px-1 sm:px-4 py-3 sm:py-4 space-y-4 ${
+        isDragging ? 'select-none cursor-grabbing' : ''
+      }`}
+    >
       <ReconnectingBanner status={connectionStatus} />
 
       {opponentDisconnectDeadline && <OpponentDisconnectBanner opponentName={opponentName} />}
@@ -97,8 +120,11 @@ export const PlacementScreen: React.FC = () => {
           focusedCoord={focusedCoord}
           isKeyboardNav={isKeyboardNav}
           isFleetConfirmed={isFleetConfirmed}
+          isDragging={isDragging}
+          matrixRef={matrixRef}
           onFocusCell={setFocusedCoord}
           onCellClick={(x, y) => {
+            if (pointerDrag.consumeSuppressedClick()) return
             setIsKeyboardNav(false)
             fleet.handleCellClick(x, y)
           }}
@@ -109,8 +135,7 @@ export const PlacementScreen: React.FC = () => {
             }
           }}
           onHoverLeave={() => setHoveredCoord(null)}
-          onCellDragOver={fleet.handleCellDragOver}
-          onCellDrop={fleet.handleDrop}
+          onCellPointerDown={(type, coord, e) => pointerDrag.beginPointerTrack(type, e, coord)}
         />
 
         <div className="lg:col-span-5 space-y-4">
@@ -118,7 +143,6 @@ export const PlacementScreen: React.FC = () => {
             isFleetConfirmed={isFleetConfirmed}
             isFleetComplete={fleet.isFleetComplete}
             shipCount={fleet.ships.length}
-            currentOrientation={fleet.currentOrientation}
             onRotate={fleet.handleRotate}
             onRandomize={fleet.handleRandomize}
             onReset={fleet.handleReset}
@@ -128,12 +152,35 @@ export const PlacementScreen: React.FC = () => {
             ships={fleet.ships}
             selectedShipType={fleet.selectedShipType}
             isFleetConfirmed={isFleetConfirmed}
-            onDockClick={fleet.handleDockClick}
-            onDragStart={fleet.handleDragStart}
+            onDockClick={(type) => {
+              if (pointerDrag.consumeSuppressedClick()) return
+              fleet.handleDockClick(type)
+            }}
+            onPointerDown={(type, e) => pointerDrag.beginPointerTrack(type, e)}
             onRemoveShip={fleet.handleRemoveShip}
           />
         </div>
       </div>
+
+      {fleet.draggedShipType && pointerDrag.dragPointerPos && !fleet.hoverPreview?.inBounds && (
+        <div
+          aria-hidden="true"
+          className="fixed pointer-events-none z-50 opacity-85"
+          style={{
+            left: pointerDrag.dragPointerPos.x - fleet.dragOffset.x * 36 - 18,
+            top: pointerDrag.dragPointerPos.y - fleet.dragOffset.y * 36 - 18,
+            width: fleet.currentOrientation === 'horizontal' ? floatingShipSize * 36 : 36,
+            height: fleet.currentOrientation === 'vertical' ? floatingShipSize * 36 : 36,
+          }}
+        >
+          <ShipSvg
+            type={fleet.draggedShipType}
+            orientation={fleet.currentOrientation}
+            variant={fleet.hoverPreview ? 'preview-invalid' : 'dock'}
+            className="w-full h-full"
+          />
+        </div>
+      )}
 
       {showLeaveModal && (
         <ConfirmDialog
