@@ -4,7 +4,7 @@
      Tag tasks with feature IDs. Each task has a "Done when" line. -->
 
 ## Current focus
-In progress: none (v1.1 F-10 Live Online Player Count complete)
+In progress: none (F-07 post-game Return to Room complete)
 
 Blocked: nothing
 
@@ -35,6 +35,7 @@ Next up: none
 - 2026-11-19: Updated room capacity counting (`activeRoomsCountLocked`) so `PhaseFinished` rooms continue to count toward the 10-room cap and lobby `totalRooms` until the room is actually deleted (all players left or disconnected), matching updated PRD F-02.
 - 2026-11-19: Kept joined PvP rooms visible as disabled rows in the public lobby (`WaitingRoomView` carries `phase` and `guestName`, `lobby.update` emits `upsert` across `ready-up`/`placement`/`battle`/`finished` and `remove` only upon deletion; open rooms sort before occupied rooms oldest-first; solo AI rooms remain excluded from the list).
 - 2026-11-19: Separated solo AI rooms from public PvP room capacity (`activeRoomsCountLocked` counts only `!room.IsAI` rooms under the 10-room `maxRooms` cap so `totalRooms` matches the visible lobby list; `activeAIRoomsCountLocked` enforces a separate 20-room `maxAIRooms` cap returning `ErrAIRoomCapReached` / `AI_ROOM_CAP_REACHED`; AI room creation/cleanup no longer emits `lobby.update` `remove` frames; **Play vs AI** stays enabled when public PvP capacity is full).
+- 2026-11-23: Added post-game `room.return` (**Return to Room**) for PvP matches (`rematch_ops.go`, `ready_ops.go`, `disconnect_ops.go`, `ws/handler.go`, `LobbyProvider.tsx`, `ReadyUpScreen.tsx`, `GameOverScreen.tsx`): the first player to return immediately enters `PhaseReadyUp` seeing the still-on-Game-Over opponent's badge as `WAITING` (`hostWaiting`/`guestWaiting`), while the opponent stays on Game Over (`room.returnRequested`). If the opponent then returns, their status becomes `STANDBY`; if the opponent leaves or disconnects, the waiting player is promoted to host in an open `PhaseWaiting` room (which also happens directly if the opponent was already absent); hidden in Solo AI matches (`ErrReturnToRoomNotAllowed`).
 
 ## Archive
 <!-- Move finished version groups here as one-line summaries, e.g. "v1 shipped: F-01 to F-03." -->

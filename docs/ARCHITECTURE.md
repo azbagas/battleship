@@ -95,7 +95,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
   - `hello` (`name`, optional `sessionToken`)
   - `lobby.create`, `lobby.createAI`, `lobby.cancel`, `lobby.join` (`roomId`)
   - `placement.submit` (`ships`), `placement.ready`
-  - `room.ready`, `room.unready`, `room.leave`
+  - `room.ready`, `room.unready`, `room.leave`, `room.return`
   - `battle.fire` (`cell`)
   - `game.leave`
   - `rematch.accept`, `rematch.decline`
@@ -108,6 +108,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
   - `opponent.disconnected` (`graceDeadline`), `opponent.reconnected`
   - `game.over` (`winnerPlayerId`, `reason`)
   - `rematch.offered`, `rematch.cancelled`
+  - `room.returnRequested`, `room.returnCancelled`
   - `error` (`code`, `message`)
 
 ## Data Flow
@@ -115,7 +116,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
 2. **Lobby & Ready-Up:** When a player sends `lobby.create` (and total rooms < 10), the server allocates a `waiting` room and broadcasts `lobby.update` (`upsert`) to lobby clients. When a guest sends `lobby.join`, the lobby manager atomically transitions the room to `ready-up`, broadcasts `lobby.update` (`upsert` with `guestName` and `phase: "ready-up"`) so the room stays visible as disabled in the public lobby across all active phases (`ready-up`, `placement`, `battle`, `finished`) until deleted, and sends `room.state` to both players. Once both send `room.ready`, the room transitions to `placement` and starts the 60s placement timer.
 3. **Fleet Placement:** Each player sends `placement.submit` / `placement.ready` with their 5 ship coordinates. The room calls `game.ValidateFleet`; if valid, the fleet is locked and the opponent receives `placement.opponentReady`. If the 60s timer fires first, the room invokes `game.AutoPlaceRemaining` for any unconfirmed player. Once both fleets are locked, the server randomly picks the starting player, transitions to `battle`, sends `battle.start` and `battle.turn`, and starts the 30s turn timer.
 4. **Battle Loop:** On their turn, the active player sends `battle.fire` (`cell`). The room verifies turn ownership and phase, invokes `game.FireShot`, and broadcasts `battle.shotResult` (miss, hit, or sunk with ship type and cells) to both players. If the 30s turn timer expires, the room calls `game.FireRandomShot` (`auto: true`). If all 5 ships of a fleet are sunk, the room transitions to `finished`, emits `game.over`, and writes the match record to SQLite via `store`.
-5. **Disconnects & Rematches:** WebSocket ping/pong heartbeats detect dropped connections and start a 60s grace timer (`opponent.disconnected`). Reconnecting with the same `sessionToken` within 60s cancels the grace timer, sends a filtered `hello.ok` snapshot, and notifies the opponent (`opponent.reconnected`). Expiry of the grace timer ends the game as `disconnect_timeout` (or `abandoned` if both are disconnected). After a normal `all_sunk` finish, mutual `rematch.accept` messages create a fresh `Game` in the `placement` phase with a re-randomized starting player.
+5. **Disconnects, Rematches & Return to Room:** WebSocket ping/pong heartbeats detect dropped connections and start a 60s grace timer (`opponent.disconnected`). Reconnecting with the same `sessionToken` within 60s cancels the grace timer, sends a filtered `hello.ok` snapshot, and notifies the opponent (`opponent.reconnected`). Expiry of the grace timer ends the game as `disconnect_timeout` (or `abandoned` if both are disconnected). After a normal `all_sunk` finish, mutual `rematch.accept` messages create a fresh `Game` in the `placement` phase with a re-randomized starting player. After any PvP finish, the first player to send `room.return` immediately enters `ready-up` seeing the opponent as `WAITING` (`hostWaiting`/`guestWaiting`) while the opponent stays on Game Over (`room.returnRequested`); if the opponent then sends `room.return`, they join `ready-up` and flip to `STANDBY`, whereas if the opponent leaves or disconnects, the waiting player becomes host in an open `waiting` room (which also happens immediately if the opponent was already absent).
 
 ## External Services & Integrations
 - None.

@@ -57,6 +57,10 @@ describe('OpponentDisconnectBanner', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
   })
 
   it('renders nothing when no deadline is set', () => {

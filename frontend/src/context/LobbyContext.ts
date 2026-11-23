@@ -13,6 +13,8 @@ import {
 export interface ReadyState {
   hostReady: boolean
   guestReady: boolean
+  hostWaiting?: boolean
+  guestWaiting?: boolean
 }
 
 export interface LobbyContextValue {
@@ -37,8 +39,10 @@ export interface LobbyContextValue {
   readyState: ReadyState | null
   isTogglingReady: boolean
   isLeavingRoom: boolean
+  isReturningToRoom: boolean
   toggleReady: () => void
   leaveRoom: () => void
+  returnToRoom: () => void
 
   // Placement phase controls
   isFleetConfirmed: boolean
@@ -71,6 +75,10 @@ export interface LobbyContextValue {
   rematchCancelReason: string | null
   acceptRematch: () => void
   declineRematch: () => void
+
+  // Post-game return-to-room state
+  returnToRoomStatus: 'idle' | 'requested_by_me' | 'requested_by_opponent' | 'cancelled'
+  returnToRoomCancelReason: string | null
 }
 
 export const LobbyContext = createContext<LobbyContextValue | undefined>(undefined)

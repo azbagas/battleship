@@ -48,9 +48,11 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 	}
 
 	readyState := RoomReadyStateView{
-		RoomID:     room.ID,
-		HostReady:  room.HostReady,
-		GuestReady: room.GuestReady,
+		RoomID:       room.ID,
+		HostReady:    room.HostReady,
+		GuestReady:   room.GuestReady,
+		HostWaiting:  room.HostPendingGameOver,
+		GuestWaiting: room.GuestPendingGameOver,
 	}
 
 	hostID := room.HostPlayerID
@@ -58,7 +60,7 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 
 	slog.Info("player updated ready state", "roomId", room.ID, "playerId", playerID, "hostReady", room.HostReady, "guestReady", room.GuestReady)
 
-	transitionToPlacement := ready && room.HostReady && room.GuestReady
+	transitionToPlacement := ready && room.HostReady && room.GuestReady && !room.HostPendingGameOver && !room.GuestPendingGameOver
 	var hostPlacementState, guestPlacementState RoomStateView
 	var lobbyRoomView WaitingRoomView
 	var subscribers []string
@@ -132,8 +134,88 @@ func (m *LobbyManager) LeaveRoom(playerID string) error {
 	}
 }
 
+// leaveReadyUpWithPendingGameOverLocked handles leaving or disconnecting during PhaseReadyUp
+// when one player has returned to ready-up and the other is still on Game Over.
+// Caller must hold m.mu; this method unlocks m.mu before sending.
+func (m *LobbyManager) leaveReadyUpWithPendingGameOverLocked(room *Room, playerID string, isDisconnect bool) error {
+	role, otherID, ok := room.roleAndOpponent(playerID)
+	if !ok {
+		m.mu.Unlock()
+		return ErrNotInRoom
+	}
+
+	isDepartingPending := (role == "host" && room.HostPendingGameOver) || (role == "guest" && room.GuestPendingGameOver)
+
+	room.stopAllTimers()
+	_ = m.registry.ClearCurrentRoom(playerID)
+	if !isDisconnect {
+		m.lobbySubscribers[playerID] = struct{}{}
+	}
+
+	room.HostReady = false
+	room.GuestReady = false
+	room.HostPendingGameOver = false
+	room.GuestPendingGameOver = false
+	room.HostPlayerID = otherID
+	room.GuestPlayerID = ""
+
+	if isDepartingPending {
+		// The player still on Game Over left/disconnected: promote the waiting player in ReadyUp to Host in PhaseWaiting.
+		room.Phase = PhaseWaiting
+		room.CreatedAt = m.clock.Now()
+
+		waitingView := m.buildLobbyRoomViewLocked(room)
+		otherState := m.buildRoomStateViewLocked(room, "host")
+		totalRooms := m.activeRoomsCountLocked()
+		onlinePlayers := m.onlinePlayersCountLocked()
+		subscribers := m.subscriberListLocked()
+		roomID := room.ID
+		m.mu.Unlock()
+
+		slog.Info("pending post-game player departed, waiting player promoted to host", "roomId", roomID, "departedId", playerID, "newHostId", otherID, "disconnect", isDisconnect)
+
+		if !isDisconnect {
+			m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
+		}
+		m.send(otherID, "room.state", otherState)
+		m.broadcast(subscribers, "lobby.update", LobbyUpdatePayload{
+			Action:        "upsert",
+			Room:          &waitingView,
+			TotalRooms:    totalRooms,
+			MaxRooms:      m.maxRooms,
+			OnlinePlayers: onlinePlayers,
+		})
+		return nil
+	}
+
+	// The player in ReadyUp left/disconnected while the opponent was still on Game Over.
+	room.Phase = PhaseFinished
+	lobbyRoomView := m.buildLobbyRoomViewLocked(room)
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	roomID := room.ID
+	m.mu.Unlock()
+
+	reason := "left"
+	if isDisconnect {
+		reason = "disconnected"
+	}
+	slog.Info("ready-up player departed while opponent remained on game over", "roomId", roomID, "departedId", playerID, "remainingId", otherID, "reason", reason)
+
+	if !isDisconnect {
+		m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
+	}
+	m.send(otherID, "room.returnCancelled", RoomReturnCancelledPayload{Reason: reason})
+	m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms, playerID)
+	return nil
+}
+
 // leaveReadyUpLocked executes departure rules for a ready-up room with m.mu held.
 func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
+	if room.HostPendingGameOver || room.GuestPendingGameOver {
+		return m.leaveReadyUpWithPendingGameOverLocked(room, playerID, false)
+	}
+
 	role, _, ok := room.roleAndOpponent(playerID)
 	if !ok {
 		m.mu.Unlock()

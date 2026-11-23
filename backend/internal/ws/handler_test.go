@@ -1505,6 +1505,97 @@ func TestHandler_RematchFlow(t *testing.T) {
 	_ = playerGuest
 }
 
+func TestHandler_ReturnToRoomFlow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	server, _, mgr := setupTestServer(t)
+
+	connHost, playerHost, _ := connectAndHandshake(t, ctx, server.URL, "HostReturn", "")
+	defer func() {
+		_ = connHost.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	connGuest, _, _ := connectAndHandshake(t, ctx, server.URL, "GuestReturn", "")
+	defer func() {
+		_ = connGuest.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{
+		Type:    TypeLobbyCreate,
+		Payload: map[string]any{},
+	})
+
+	_, pHostInit := drainUntilType(t, ctx, connHost, TypeRoomState)
+	var roomStateHost lobby.RoomStateView
+	if err := json.Unmarshal(pHostInit, &roomStateHost); err != nil {
+		t.Fatalf("unmarshal room.state: %v", err)
+	}
+	roomID := roomStateHost.RoomID
+
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{
+		Type:    TypeLobbyJoin,
+		Payload: LobbyJoinPayload{RoomID: roomID},
+	})
+	_, _ = drainUntilType(t, ctx, connHost, TypeRoomState)
+	_, _ = drainUntilType(t, ctx, connGuest, TypeRoomState)
+
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{Type: TypeRoomReady, Payload: map[string]any{}})
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{Type: TypeRoomReady, Payload: map[string]any{}})
+	_, _ = drainUntilType(t, ctx, connHost, TypeRoomState)
+	_, _ = drainUntilType(t, ctx, connGuest, TypeRoomState)
+
+	mgr.SetRoomFinishedForTesting(roomID, playerHost.PlayerID, "all_sunk")
+
+	// Host triggers room.return first -> Host enters ready-up while Guest stays on Game Over with room.returnRequested
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{
+		Type:    TypeRoomReturn,
+		Payload: map[string]any{},
+	})
+
+	_, pHostReadyState := drainUntilType(t, ctx, connHost, TypeRoomState)
+	var hostView lobby.RoomStateView
+	if err := json.Unmarshal(pHostReadyState, &hostView); err != nil {
+		t.Fatalf("unmarshal host room.state: %v", err)
+	}
+	if hostView.Phase != lobby.PhaseReadyUp || !hostView.GuestWaiting {
+		t.Errorf("expected host phase ready-up with GuestWaiting=true, got %+v", hostView)
+	}
+
+	_, pGuestReq := drainUntilType(t, ctx, connGuest, TypeRoomReturnRequested)
+	var guestReq RoomReturnRequestedPayload
+	if err := json.Unmarshal(pGuestReq, &guestReq); err != nil {
+		t.Fatalf("unmarshal guest room.returnRequested: %v", err)
+	}
+	if guestReq.By != playerHost.PlayerID {
+		t.Errorf("expected guest request by host %s, got %s", playerHost.PlayerID, guestReq.By)
+	}
+
+	// Guest sends room.return -> Guest enters ready-up and both receive room.readyState with GuestWaiting=false
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{
+		Type:    TypeRoomReturn,
+		Payload: map[string]any{},
+	})
+
+	_, pGuestReadyState := drainUntilType(t, ctx, connGuest, TypeRoomState)
+	var guestView lobby.RoomStateView
+	if err := json.Unmarshal(pGuestReadyState, &guestView); err != nil {
+		t.Fatalf("unmarshal guest room.state: %v", err)
+	}
+	if guestView.Phase != lobby.PhaseReadyUp || guestView.GuestWaiting {
+		t.Errorf("expected guest phase ready-up with GuestWaiting=false, got %+v", guestView)
+	}
+
+	_, pHostUpdatedRS := drainUntilType(t, ctx, connHost, TypeRoomReadyState)
+	var updatedRS lobby.RoomReadyStateView
+	if err := json.Unmarshal(pHostUpdatedRS, &updatedRS); err != nil {
+		t.Fatalf("unmarshal host room.readyState: %v", err)
+	}
+	if updatedRS.GuestWaiting || updatedRS.HostWaiting {
+		t.Errorf("expected both waiting flags false after guest returns, got %+v", updatedRS)
+	}
+}
+
 func TestHandler_OriginCheck(t *testing.T) {
 	server, _, _, _ := setupTestServerWithHandlerOpts(t, []HandlerOption{
 		WithAllowedOrigins([]string{"authorized.example.com"}),

@@ -91,6 +91,10 @@ describe('BattleScreen', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
     ...overrides,
   })
 

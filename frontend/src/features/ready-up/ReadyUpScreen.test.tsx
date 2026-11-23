@@ -80,6 +80,10 @@ describe('ReadyUpScreen', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
     ...overrides,
   })
 
@@ -171,5 +175,57 @@ describe('ReadyUpScreen', () => {
 
     expect(screen.getByText(/CONNECTION DROPPED/i)).toBeInTheDocument()
     expect(screen.getByText(/Commander Spock is offline/i)).toBeInTheDocument()
+  })
+
+  it('shows WAITING badge for opponent still on Game Over and STANDBY once they return', () => {
+    const lobby = createMockLobby({
+      activeRoom: {
+        roomId: 'room-1',
+        phase: 'ready-up',
+        role: 'guest',
+        host: { id: 'p_host', name: 'Moskov' },
+        guest: { id: 'p_guest', name: 'Rui' },
+        opponentName: 'Moskov',
+        createdAt: new Date().toISOString(),
+      },
+      readyState: {
+        hostReady: false,
+        guestReady: false,
+        hostWaiting: true,
+      },
+    })
+    const guestSession: SessionContextValue = {
+      ...baseSession,
+      player: {
+        playerId: 'p_guest',
+        sessionToken: 'tok-guest',
+        displayName: 'Rui',
+        restoredState: null,
+      },
+    }
+
+    const { rerender } = renderComponent(lobby, guestSession)
+
+    expect(screen.getByText('WAITING')).toBeInTheDocument()
+    expect(screen.getByText('STANDBY')).toBeInTheDocument()
+    expect(screen.getByText('WAITING FOR OPPONENT')).toBeInTheDocument()
+    expect(screen.getByText(/Waiting for Moskov to return to the room\./i)).toBeInTheDocument()
+
+    // Once Moskov returns, hostWaiting clears and both show STANDBY
+    rerender(
+      <SessionContext.Provider value={guestSession}>
+        <LobbyContext.Provider
+          value={{
+            ...lobby,
+            readyState: { hostReady: false, guestReady: false, hostWaiting: false },
+          }}
+        >
+          <ReadyUpScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.queryByText('WAITING')).toBeNull()
+    expect(screen.getAllByText('STANDBY')).toHaveLength(2)
   })
 })

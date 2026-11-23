@@ -104,16 +104,18 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - If the server restarts while a match is in progress, reconnecting clients are returned cleanly to the home/lobby screen with a message that their in-progress game was lost.
 
 ### F-07 Game Over, Rematch & Match History Recording
-**What:** End-of-match summary screen with a mutual rematch flow and persistent server-side recording of finished games.
+**What:** End-of-match summary screen with a mutual rematch flow, a return-to-room option for PvP matches, and persistent server-side recording of finished games.
 
 **User flow:**
 1. When a match ends, both players see the Game Over screen displaying the outcome (win, loss, or abandoned) and reason (all ships sunk, forfeit, or opponent disconnected).
-2. After a normal game end, players can click **Rematch** or **Back to lobby**; if both accept **Rematch**, a new game starts directly in the placement phase with a re-randomized starting player.
-3. If either player clicks **Back to lobby** or disconnects, any pending rematch offer is cancelled and the remaining player is notified.
+2. After a normal game end, players can click **Rematch**, **Return to room** (PvP only), or **Return to lobby**; if both accept **Rematch**, a new game starts directly in the placement phase with a re-randomized starting player.
+3. On any PvP game-over screen (`all_sunk`, `forfeit`, or `disconnect_timeout`), either player can click **Return to room**: if the opponent is still on the Game Over screen, the returning player immediately enters the pre-game ready-up room showing the opponent's status as **Waiting** while the opponent stays on Game Over until they choose; if the opponent then clicks **Return to room**, they enter the ready-up room and their status updates to **Standby**, whereas if the opponent clicks **Return to lobby** (or disconnects), the waiting player becomes the room host in a waiting room open in the public lobby. If the opponent had already left or disconnected before the first player clicked **Return to room**, the player enters the waiting room directly as host.
+4. If either player clicks **Return to lobby** or disconnects, any pending rematch offer is cancelled and the remaining player is notified.
 
 **Done when:**
 - Result screen accurately displays the outcome and end reason (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`).
 - **Rematch** is offered only after a normal game end where both players are present, starts a new placement phase once both accept, and cancels cleanly if either leaves or disconnects.
+- **Return to room** is offered on all PvP game-over screens (hidden in Solo AI matches): returning while the opponent is still on Game Over enters `ready-up` showing the opponent as `WAITING` until the opponent returns (`STANDBY`) or leaves (promoting the waiting player to host in `waiting`); returning when the opponent is already absent re-opens `waiting` directly as host and updates the live public lobby.
 - Every finished game (win, forfeit, disconnect timeout, or abandoned) is persistently recorded once on completion with timestamps, display names, winner, end reason, total shots, and ordered shot log.
 
 ### F-08 Responsive UX, Accessibility & Fair Play

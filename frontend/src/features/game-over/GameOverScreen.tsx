@@ -18,6 +18,10 @@ export const GameOverScreen: React.FC = () => {
     declineRematch,
     leaveRoom,
     isLeavingRoom,
+    returnToRoom,
+    isReturningToRoom,
+    returnToRoomStatus,
+    returnToRoomCancelReason,
   } = useLobby()
   const { player, connectionStatus, isSessionConflict } = useSession()
 
@@ -223,16 +227,58 @@ export const GameOverScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Back to Lobby Action */}
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={leaveRoom}
-            disabled={isLeavingRoom}
-            className="w-full py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-slate-700 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
-          >
-            {isLeavingRoom ? 'Returning to Lobby...' : 'Return to Lobby'}
-          </button>
+        {/* Post-Game Navigation Actions */}
+        <div className="pt-2 space-y-3">
+          {!isAIMatch && returnToRoomStatus === 'requested_by_me' && (
+            <div
+              aria-live="polite"
+              className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/40 flex items-center justify-center gap-2.5 text-cyan-300 font-mono text-xs"
+            >
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
+              <span>Waiting for {opponentName} to return to room...</span>
+            </div>
+          )}
+
+          {!isAIMatch && returnToRoomStatus === 'requested_by_opponent' && (
+            <div
+              aria-live="polite"
+              className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 font-mono text-xs font-bold"
+            >
+              {opponentName} returned to the room.
+            </div>
+          )}
+
+          {!isAIMatch && returnToRoomStatus === 'cancelled' && (
+            <div
+              aria-live="polite"
+              className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 font-mono text-xs"
+            >
+              {returnToRoomCancelReason === 'disconnected'
+                ? 'Opponent disconnected from the room. Click Return to Room to reopen in lobby.'
+                : 'Opponent left the room. Click Return to Room to reopen in lobby.'}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            {!isAIMatch && returnToRoomStatus !== 'requested_by_me' && (
+              <button
+                type="button"
+                onClick={returnToRoom}
+                disabled={isLeavingRoom || isReturningToRoom}
+                className="flex-1 py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-cyan-950/60 hover:border-cyan-500/60 active:bg-slate-900 text-cyan-200 font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-cyan-700/50 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+              >
+                {isReturningToRoom ? 'Returning to Room...' : 'Return to Room'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={leaveRoom}
+              disabled={isLeavingRoom || isReturningToRoom}
+              className="flex-1 py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-slate-700 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              {isLeavingRoom ? 'Returning to Lobby...' : 'Return to Lobby'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

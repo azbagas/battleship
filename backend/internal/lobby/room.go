@@ -70,6 +70,8 @@ type Room struct {
 	HostRematch             bool
 	GuestRematch            bool
 	RematchCancelReason     string
+	HostPendingGameOver     bool
+	GuestPendingGameOver    bool
 }
 
 // stopDisconnectTimers stops all disconnect grace timers and clears their deadlines.
@@ -112,6 +114,34 @@ func (r *Room) stopAllTimers() {
 	r.stopMatchTimers()
 }
 
+// resetMatchState clears per-match boards, fleets, turns, outcome, and ready/rematch flags.
+func (r *Room) resetMatchState() {
+	r.stopMatchTimers()
+	r.HostReady = false
+	r.GuestReady = false
+	r.PlacementDeadline = time.Time{}
+	r.HostFleet = nil
+	r.GuestFleet = nil
+	r.HostFleetConfirmed = false
+	r.GuestFleetConfirmed = false
+	r.HostBoard = nil
+	r.GuestBoard = nil
+	r.TurnPlayerID = ""
+	r.TurnDeadline = time.Time{}
+	r.ShotLog = make([]ShotRecord, 0)
+	r.WinnerPlayerID = ""
+	r.EndReason = ""
+	r.HostRematch = false
+	r.GuestRematch = false
+	r.RematchCancelReason = ""
+	r.HostPendingGameOver = false
+	r.GuestPendingGameOver = false
+	r.GameID = ""
+	r.StartedAt = time.Time{}
+	r.EndedAt = time.Time{}
+	r.Recorded = false
+}
+
 // roleAndOpponent returns the player's role ("host" or "guest"), their opponent's ID,
 // and whether playerID belongs to this room.
 func (r *Room) roleAndOpponent(playerID string) (string, string, bool) {
@@ -152,9 +182,11 @@ type RoomPlayerView struct {
 
 // RoomReadyStateView carries real-time ready-up status for both players.
 type RoomReadyStateView struct {
-	RoomID     string `json:"roomId"`
-	HostReady  bool   `json:"hostReady"`
-	GuestReady bool   `json:"guestReady"`
+	RoomID       string `json:"roomId"`
+	HostReady    bool   `json:"hostReady"`
+	GuestReady   bool   `json:"guestReady"`
+	HostWaiting  bool   `json:"hostWaiting,omitempty"`
+	GuestWaiting bool   `json:"guestWaiting,omitempty"`
 }
 
 // RoomStateView is sent to players upon entering or updating a room.
@@ -168,6 +200,8 @@ type RoomStateView struct {
 	Guest                  *RoomPlayerView        `json:"guest,omitempty"`
 	HostReady              bool                   `json:"hostReady"`
 	GuestReady             bool                   `json:"guestReady"`
+	HostWaiting            bool                   `json:"hostWaiting,omitempty"`
+	GuestWaiting           bool                   `json:"guestWaiting,omitempty"`
 	CreatedAt              time.Time              `json:"createdAt"`
 	PlacementDeadline      *time.Time             `json:"placementDeadline,omitempty"`
 	FleetConfirmed         bool                   `json:"fleetConfirmed"`
@@ -181,8 +215,9 @@ type RoomStateView struct {
 	EndReason              string                 `json:"endReason,omitempty"`
 	OpponentDisconnected   bool                   `json:"opponentDisconnected,omitempty"`
 	OpponentGraceDeadline  *time.Time             `json:"opponentGraceDeadline,omitempty"`
-	RematchOfferedBy       string                 `json:"rematchOfferedBy,omitempty"`
-	RematchCancelReason    string                 `json:"rematchCancelReason,omitempty"`
+	RematchOfferedBy        string                 `json:"rematchOfferedBy,omitempty"`
+	RematchCancelReason     string                 `json:"rematchCancelReason,omitempty"`
+	ReturnToRoomRequestedBy string                 `json:"returnToRoomRequestedBy,omitempty"`
 }
 
 // LobbySnapshotPayload represents the full list of waiting rooms sent on entry.

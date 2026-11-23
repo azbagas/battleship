@@ -96,6 +96,10 @@ describe('GameOverScreen', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
     ...overrides,
   })
 
@@ -293,9 +297,80 @@ describe('GameOverScreen', () => {
     renderComponent(lobby)
 
     expect(screen.getByText('Instant Solo Restart')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Return to Room/i })).toBeNull()
     const rematchBtn = screen.getByRole('button', { name: /Rematch AI/i })
     fireEvent.click(rematchBtn)
     expect(acceptRematchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Return to Room button on PvP game-over screens and calls returnToRoom on click', () => {
+    const returnToRoomMock = vi.fn()
+    for (const reason of ['all_sunk', 'forfeit', 'disconnect_timeout'] as const) {
+      const lobby = createMockLobby({
+        gameOverResult: {
+          winnerPlayerId: 'p_host',
+          reason,
+          totalShots: 20,
+        },
+        returnToRoom: returnToRoomMock,
+      })
+      const { unmount } = renderComponent(lobby)
+      const btn = screen.getByRole('button', { name: /Return to Room/i })
+      expect(btn).toBeInTheDocument()
+      fireEvent.click(btn)
+      unmount()
+    }
+    expect(returnToRoomMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('disables navigation buttons and shows returning copy while isReturningToRoom is true', () => {
+    const lobby = createMockLobby({
+      isReturningToRoom: true,
+    })
+    renderComponent(lobby)
+
+    const roomBtn = screen.getByRole('button', { name: /Returning to Room\.\.\./i })
+    const lobbyBtn = screen.getByRole('button', { name: /Return to Lobby/i })
+    expect(roomBtn).toBeDisabled()
+    expect(lobbyBtn).toBeDisabled()
+  })
+
+  it('shows waiting message and hides Return to Room button when requested by self', () => {
+    const lobby = createMockLobby({
+      returnToRoomStatus: 'requested_by_me',
+    })
+    renderComponent(lobby)
+
+    expect(
+      screen.getByText(/Waiting for Admiral Yamamoto to return to room\.\.\./i),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Return to Room/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /Return to Lobby/i })).toBeEnabled()
+  })
+
+  it('shows opponent returned notice and keeps Return to Room button enabled when requested by opponent', () => {
+    const lobby = createMockLobby({
+      returnToRoomStatus: 'requested_by_opponent',
+    })
+    renderComponent(lobby)
+
+    expect(
+      screen.getByText(/Admiral Yamamoto returned to the room\./i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return to Room/i })).toBeEnabled()
+  })
+
+  it('shows cancellation notice when opponent leaves during pending return to room', () => {
+    const lobby = createMockLobby({
+      returnToRoomStatus: 'cancelled',
+      returnToRoomCancelReason: 'left',
+    })
+    renderComponent(lobby)
+
+    expect(
+      screen.getByText(/Opponent left the room\. Click Return to Room to reopen in lobby\./i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return to Room/i })).toBeEnabled()
   })
 })
 

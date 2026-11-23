@@ -13,6 +13,9 @@ export type MessageType =
   | 'room.ready'
   | 'room.unready'
   | 'room.leave'
+  | 'room.return'
+  | 'room.returnRequested'
+  | 'room.returnCancelled'
   | 'game.leave'
   | 'room.readyState'
   | 'placement.submit'
@@ -197,6 +200,14 @@ export interface RematchCancelledPayload {
   reason: 'declined' | 'left' | 'disconnected' | string
 }
 
+export interface RoomReturnRequestedPayload {
+  by: string
+}
+
+export interface RoomReturnCancelledPayload {
+  reason: 'left' | 'disconnected' | string
+}
+
 export interface RoomStatePayload {
   roomId: string
   isAi?: boolean
@@ -207,6 +218,8 @@ export interface RoomStatePayload {
   guest?: RoomPlayerView
   hostReady?: boolean
   guestReady?: boolean
+  hostWaiting?: boolean
+  guestWaiting?: boolean
   createdAt: string
   placementDeadline?: string
   fleetConfirmed?: boolean
@@ -222,12 +235,15 @@ export interface RoomStatePayload {
   opponentGraceDeadline?: string
   rematchOfferedBy?: string
   rematchCancelReason?: string
+  returnToRoomRequestedBy?: string
 }
 
 export interface RoomReadyStatePayload {
   roomId: string
   hostReady: boolean
   guestReady: boolean
+  hostWaiting?: boolean
+  guestWaiting?: boolean
 }
 
 export const ErrorCode = {
@@ -254,6 +270,7 @@ export const ErrorCode = {
   InvalidCoordinate: 'INVALID_COORDINATE',
   GameOver: 'GAME_OVER',
   RematchNotAllowed: 'REMATCH_NOT_ALLOWED',
+  ReturnToRoomNotAllowed: 'RETURN_TO_ROOM_NOT_ALLOWED',
   OpponentNotPresent: 'OPPONENT_NOT_PRESENT',
   NotInFinished: 'NOT_IN_FINISHED',
   RateLimitExceeded: 'RATE_LIMIT_EXCEEDED',

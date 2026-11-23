@@ -88,16 +88,19 @@ A room progresses through five discrete phases:
                                                                     v
                                                                [ finished ]
                                                                     │
-                                                        (mutual rematch.accept)
-                                                                    v
-                                                               [ placement ]
+                                        ┌───────────────────────────┼───────────────────────────┐
+                                        │                           │                           │
+                          (mutual rematch.accept)       (room.return, both here)   (room.return, alone)
+                                        │                           │                           │
+                                        v                           v                           v
+                                  [ placement ]               [ ready-up ]                [ waiting ]
 ```
 
-1. **`waiting`**: Room created by host; listed publicly in `lobby.snapshot` / `lobby.update`.
-2. **`ready-up`**: Guest joined; room removed from public lobby. Both players toggle readiness. Guest leaving returns room to `waiting`; host leaving destroys room.
+1. **`waiting`**: Room created by host (or reopened via `room.return` when alone); listed publicly in `lobby.snapshot` / `lobby.update`.
+2. **`ready-up`**: Guest joined (or returned together via `room.return`); room remains visible in the public lobby as occupied/disabled. Both players toggle readiness. Guest leaving returns room to `waiting`; host leaving destroys room.
 3. **`placement`**: 60-second setup timer starts. Players position 5 ships. Unconfirmed ships are auto-placed on timeout.
 4. **`battle`**: Combat phase. Starting player chosen at random. 30-second turn timer alternates turns. Turn timeout auto-fires random untargeted cell (`auto: true`).
-5. **`finished`**: Game conclusion recorded in SQLite (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`). Players can accept rematch or return to lobby.
+5. **`finished`**: Game conclusion recorded in SQLite (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`). Players can accept rematch (on `all_sunk`), return to room (`room.return`, PvP only), or return to lobby (`room.leave`).
 
 ---
 
@@ -238,6 +241,15 @@ Declines a rematch offer, notifying the opponent.
 ```json
 {
   "type": "rematch.decline",
+  "payload": {}
+}
+```
+
+#### `room.return`
+Transitions the calling player from a finished PvP room into `ready-up` while keeping a still-connected opponent on Game Over marked as waiting (`hostWaiting`/`guestWaiting`, notified via `room.returnRequested`), clears the waiting flag to `STANDBY` when the second player sends `room.return`, or immediately re-opens the room as `waiting` in the public lobby if the opponent is already absent (promoting a remaining guest to host). Rejected for Solo AI matches (`RETURN_TO_ROOM_NOT_ALLOWED`).
+```json
+{
+  "type": "room.return",
   "payload": {}
 }
 ```
@@ -447,6 +459,28 @@ Notifies that the rematch offer was declined or player left.
 }
 ```
 
+#### `room.returnRequested`
+Notifies the player remaining on Game Over that their opponent has returned to the `ready-up` room and is waiting for them.
+```json
+{
+  "type": "room.returnRequested",
+  "payload": {
+    "by": "p_1"
+  }
+}
+```
+
+#### `room.returnCancelled`
+Notifies the player remaining on Game Over that the opponent who returned to `ready-up` subsequently left or disconnected.
+```json
+{
+  "type": "room.returnCancelled",
+  "payload": {
+    "reason": "left" // or "disconnected"
+  }
+}
+```
+
 ### 6.7 Disconnection Handling
 #### `opponent.disconnected`
 Sent when opponent connection drops; 60-second grace countdown begins.
@@ -509,8 +543,9 @@ When an invalid or out-of-turn message is received, the server responds with a s
 | `CELL_ALREADY_TARGETED`| Player fired at a cell previously targeted. | Mark targeted cells unclickable in target radar. |
 | `INVALID_COORDINATE` | Cell coordinates out of 0..9 grid bounds. | Clamp coordinates to 0..9. |
 | `GAME_OVER` | Action attempted on concluded game. | Transition to game over view. |
-| `NOT_IN_FINISHED` | Rematch action attempted before game finished. | Wait for game.over. |
+| `NOT_IN_FINISHED` | Rematch or return-to-room action attempted before game finished. | Wait for game.over. |
 | `REMATCH_NOT_ALLOWED` | Rematch attempted on forfeited or abandoned game. | Rematch only available after normal win. |
+| `RETURN_TO_ROOM_NOT_ALLOWED` | Return to room attempted on a Solo AI match. | Use Rematch AI or Return to Lobby instead. |
 | `OPPONENT_NOT_PRESENT` | Rematch accepted when opponent has left or disconnected. | Offer cancelled; return to lobby. |
 | `RATE_LIMIT_EXCEEDED` | Client exceeded per-connection message rate limit. | Throttle client-side message emissions. |
 

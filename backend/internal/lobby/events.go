@@ -62,3 +62,13 @@ type RematchOfferedPayload struct {
 type RematchCancelledPayload struct {
 	Reason string `json:"reason"`
 }
+
+// RoomReturnRequestedPayload broadcasts that a player wants to return to the room.
+type RoomReturnRequestedPayload struct {
+	By string `json:"by"`
+}
+
+// RoomReturnCancelledPayload announces cancellation of a pending return-to-room request.
+type RoomReturnCancelledPayload struct {
+	Reason string `json:"reason"`
+}

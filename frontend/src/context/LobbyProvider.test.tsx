@@ -754,5 +754,144 @@ describe('LobbyProvider', () => {
     })
     expect(result.current.isCreatingAI).toBe(false)
   })
+
+  it('sends room.return and clears post-game state when returning to ready-up or waiting', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    const gameOverHandler = messageHandlers.get('game.over')!
+    const shotHandler = messageHandlers.get('battle.shotResult')!
+    const readyStateHandler = messageHandlers.get('room.readyState')!
+
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'finished',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        winnerPlayerId: 'p1',
+        endReason: 'all_sunk',
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+      gameOverHandler({
+        winnerPlayerId: 'p1',
+        reason: 'all_sunk',
+        totalShots: 17,
+      })
+      shotHandler({
+        by: 'p1',
+        cell: { x: 0, y: 0 },
+        result: 'sunk',
+        sunkShip: { type: 'destroyer', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
+      })
+    })
+
+    expect(result.current.gameOverResult).not.toBeNull()
+    expect(result.current.opponentSunkShips).toHaveLength(1)
+    expect(result.current.recentEvents).toHaveLength(1)
+
+    act(() => {
+      result.current.returnToRoom()
+    })
+
+    expect(mockClient.send).toHaveBeenCalledWith('room.return', {})
+    expect(result.current.isReturningToRoom).toBe(true)
+
+    // Returning to ready-up clears battle/gameOver/rematch state
+    act(() => {
+      readyStateHandler({ roomId: 'r_ret1', hostReady: false, guestReady: false })
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'ready-up',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        hostReady: false,
+        guestReady: false,
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    expect(result.current.isReturningToRoom).toBe(false)
+    expect(result.current.activeRoom?.phase).toBe('ready-up')
+    expect(result.current.gameOverResult).toBeNull()
+    expect(result.current.opponentSunkShips).toEqual([])
+    expect(result.current.recentEvents).toEqual([])
+    expect(result.current.readyState).toEqual({ hostReady: false, guestReady: false })
+
+    // Returning to waiting also clears readyState
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'waiting',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        createdAt: '2026-11-10T12:05:00Z',
+      })
+    })
+
+    expect(result.current.activeRoom?.phase).toBe('waiting')
+    expect(result.current.readyState).toBeNull()
+  })
+
+  it('tracks room.returnRequested, room.returnCancelled, and hydrates hostWaiting/guestWaiting on room.readyState', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    const readyStateHandler = messageHandlers.get('room.readyState')!
+    const returnRequestedHandler = messageHandlers.get('room.returnRequested')!
+    const returnCancelledHandler = messageHandlers.get('room.returnCancelled')!
+
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret2',
+        phase: 'finished',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        winnerPlayerId: 'p1',
+        endReason: 'all_sunk',
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    act(() => {
+      returnRequestedHandler({ by: 'p2' })
+    })
+    expect(result.current.returnToRoomStatus).toBe('requested_by_opponent')
+
+    act(() => {
+      returnCancelledHandler({ reason: 'left' })
+    })
+    expect(result.current.returnToRoomStatus).toBe('cancelled')
+    expect(result.current.returnToRoomCancelReason).toBe('left')
+
+    act(() => {
+      readyStateHandler({
+        roomId: 'r_ret2',
+        hostReady: false,
+        guestReady: false,
+        hostWaiting: true,
+      })
+      roomStateHandler({
+        roomId: 'r_ret2',
+        phase: 'ready-up',
+        role: 'guest',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        hostReady: false,
+        guestReady: false,
+        hostWaiting: true,
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    expect(result.current.readyState).toEqual({
+      hostReady: false,
+      guestReady: false,
+      hostWaiting: true,
+    })
+  })
 })
 

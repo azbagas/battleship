@@ -28,6 +28,10 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 		m.mu.Unlock()
 
 	case PhaseReadyUp, PhasePlacement, PhaseBattle:
+		if room.Phase == PhaseReadyUp && (room.HostPendingGameOver || room.GuestPendingGameOver) {
+			_ = m.leaveReadyUpWithPendingGameOverLocked(room, playerID, true)
+			return
+		}
 		roomID := room.ID
 		deadline := m.clock.Now().Add(m.disconnectGrace)
 		var opponentID string
@@ -280,14 +284,23 @@ func (m *LobbyManager) HandleReconnect(playerID string) (*RoomStateView, error) 
 		role = "guest"
 	}
 
+	clearedPending := false
+	if room.Phase == PhaseReadyUp && ((role == "host" && room.HostPendingGameOver) || (role == "guest" && room.GuestPendingGameOver)) {
+		room.HostPendingGameOver = false
+		room.GuestPendingGameOver = false
+		clearedPending = true
+	}
+
 	stateView := m.buildRoomStateViewLocked(room, role)
 
 	var readyState *RoomReadyStateView
 	if room.Phase == PhaseReadyUp {
 		readyState = &RoomReadyStateView{
-			RoomID:     room.ID,
-			HostReady:  room.HostReady,
-			GuestReady: room.GuestReady,
+			RoomID:       room.ID,
+			HostReady:    room.HostReady,
+			GuestReady:   room.GuestReady,
+			HostWaiting:  room.HostPendingGameOver,
+			GuestWaiting: room.GuestPendingGameOver,
 		}
 	}
 	m.mu.Unlock()
@@ -297,6 +310,9 @@ func (m *LobbyManager) HandleReconnect(playerID string) (*RoomStateView, error) 
 	m.send(playerID, "room.state", stateView)
 	if readyState != nil {
 		m.send(playerID, "room.readyState", *readyState)
+		if clearedPending && opponentID != "" {
+			m.send(opponentID, "room.readyState", *readyState)
+		}
 	}
 
 	if opponentID != "" {

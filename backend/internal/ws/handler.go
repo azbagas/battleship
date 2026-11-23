@@ -351,6 +351,10 @@ func (h *Handler) dispatchMessage(sender *wsSender, playerID string, inbound Inb
 		if err := h.lobby.LeaveRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)
 		}
+	case TypeRoomReturn:
+		if err := h.lobby.ReturnToRoom(playerID); err != nil {
+			h.handleLobbyError(sender, playerID, inbound.Type, err)
+		}
 	case TypePlacementSubmit, TypePlacementReady:
 		var submitPayload PlacementSubmitPayload
 		if err := unmarshalOptionalPayload(inbound.Payload, &submitPayload); err != nil {
@@ -418,6 +422,7 @@ var lobbyErrorCodes = []struct {
 	{lobby.ErrGameOver, ErrCodeGameOver},
 	{lobby.ErrNotInFinished, ErrCodeNotInFinished},
 	{lobby.ErrRematchNotAllowed, ErrCodeRematchNotAllowed},
+	{lobby.ErrReturnToRoomNotAllowed, ErrCodeReturnToRoomNotAllowed},
 	{lobby.ErrOpponentNotPresent, ErrCodeOpponentNotPresent},
 	{game.ErrCellAlreadyTargeted, ErrCodeCellAlreadyTargeted},
 	{game.ErrCellOutOfBounds, ErrCodeCellOutOfBounds},

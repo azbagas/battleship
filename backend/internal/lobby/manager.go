@@ -30,9 +30,10 @@ var (
 	ErrNotInBattle        = errors.New("room is not in battle phase")
 	ErrNotYourTurn        = errors.New("not your turn to fire")
 	ErrGameOver           = errors.New("game has already finished")
-	ErrNotInFinished      = errors.New("room is not in finished phase")
-	ErrRematchNotAllowed  = errors.New("rematch is only available after a normal game end")
-	ErrOpponentNotPresent = errors.New("opponent is not in the room or disconnected")
+	ErrNotInFinished          = errors.New("room is not in finished phase")
+	ErrRematchNotAllowed      = errors.New("rematch is only available after a normal game end")
+	ErrReturnToRoomNotAllowed = errors.New("return to room is only available for PvP matches")
+	ErrOpponentNotPresent     = errors.New("opponent is not in the room or disconnected")
 )
 
 // ClientSender specifies the interface for transmitting messages to a connected player.
@@ -409,10 +410,12 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 		Guest:          guestView,
 		HostReady:      room.HostReady,
 		GuestReady:     room.GuestReady,
+		HostWaiting:    room.HostPendingGameOver,
+		GuestWaiting:   room.GuestPendingGameOver,
 		CreatedAt:      room.CreatedAt,
 		WinnerPlayerID: room.WinnerPlayerID,
 		EndReason:      room.EndReason,
-		ShotLog:        room.ShotLog,
+		ShotLog:        slices.Clone(room.ShotLog),
 	}
 
 	switch role {
@@ -434,22 +437,24 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 
 	switch room.Phase {
 	case PhasePlacement:
-		view.PlacementDeadline = &room.PlacementDeadline
+		pd := room.PlacementDeadline
+		view.PlacementDeadline = &pd
 		if role == "host" {
 			view.FleetConfirmed = room.HostFleetConfirmed
 			view.OpponentConfirmed = room.GuestFleetConfirmed
-			view.OwnFleet = room.HostFleet
+			view.OwnFleet = slices.Clone(room.HostFleet)
 		} else {
 			view.FleetConfirmed = room.GuestFleetConfirmed
 			view.OpponentConfirmed = room.HostFleetConfirmed
-			view.OwnFleet = room.GuestFleet
+			view.OwnFleet = slices.Clone(room.GuestFleet)
 		}
 	case PhaseBattle, PhaseFinished:
 		view.FleetConfirmed = true
 		view.OpponentConfirmed = true
 		view.TurnPlayerID = room.TurnPlayerID
 		if !room.TurnDeadline.IsZero() {
-			view.TurnDeadline = &room.TurnDeadline
+			td := room.TurnDeadline
+			view.TurnDeadline = &td
 		}
 
 		var ownBoard, targetBoard *game.Board

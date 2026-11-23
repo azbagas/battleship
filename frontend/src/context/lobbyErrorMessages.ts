@@ -20,6 +20,7 @@ const LOBBY_ERROR_MESSAGES: Record<string, string> = {
     'Coordinate has already been targeted. Select an uncharted grid cell.',
   [ErrorCode.GameOver]: 'The engagement has already concluded.',
   [ErrorCode.RematchNotAllowed]: 'Rematch is only available following a normal completed game.',
+  [ErrorCode.ReturnToRoomNotAllowed]: 'Return to room is only available for PvP matches.',
   [ErrorCode.OpponentNotPresent]: 'Opponent has already left the room. Rematch is unavailable.',
 }
 
