@@ -10,12 +10,12 @@ Blocked: nothing
 
 Known issues: none
 
-Next up: v1.1 Match history & replay UI per PRD
+Next up: none
 
 <!-- Update this block at the end of every session. If it passes ~15 lines, move it to STATUS.md. -->
 
 ## v1.1
-- _No active tasks — next up: Match history & replay UI._
+- _No active tasks._
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.

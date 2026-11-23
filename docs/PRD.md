@@ -169,7 +169,3 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **Done when:**
 - The lobby header displays the live count of all connected human players (across lobby and active rooms, excluding AI) next to the connection badge without horizontal overflow on 360 px+ viewports.
 - The count updates automatically in real time as players connect or disconnect, and restores accurately when returning to the lobby from a room or match.
-
-## Later Versions
-### v1.1 (Planned)
-- **Match history & replay UI:** Expose persisted match records and shot logs in the UI.
