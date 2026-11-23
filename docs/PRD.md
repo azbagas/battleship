@@ -132,10 +132,10 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Opponent ship positions are never transmitted to a client until revealed by a sunk ship event or the end of the game.
 
 ## Out of Scope
-- Accounts, authentication, passwords, OAuth, or persistent player profiles.
+- Player accounts, authentication, passwords, OAuth, or persistent player profiles (owner-only `/admin` access is covered by F-11).
 - Spectators.
 - In-game or lobby chat of any kind (free text or preset emotes/messages).
-- Rankings, ELO, leaderboards, skill-based matchmaking, or in-app match history/replay UI.
+- Rankings, ELO, leaderboards, skill-based matchmaking, or player-facing match history/replay UI.
 - Alternate rule sets (salvo mode, shoot-again-on-hit, custom board sizes, custom fleets, ship-spacing rules).
 - Sound effects or background audio.
 - Name moderation/profanity filters and automatic AFK forfeit on repeated turn timeouts.
@@ -171,3 +171,18 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **Done when:**
 - The lobby header displays the live count of all connected human players (across lobby and active rooms, excluding AI) next to the connection badge without horizontal overflow on 360 px+ viewports.
 - The count updates automatically in real time as players connect or disconnect, and restores accurately when returning to the lobby from a room or match.
+
+## v1.2 Features
+
+### F-11 Owner Analytics Dashboard
+**What:** Password-protected `/admin` analytics dashboard for the site owner to inspect historical match metrics and completed game records stored in SQLite.
+
+**User flow:**
+1. Navigating to `/admin` displays a password sign-in form without opening a player game session.
+2. After signing in with the configured admin password, the owner views historical KPI summary cards, a match-volume-over-time chart (PvP vs AI), an end-reason outcome breakdown, and a paginated table of recent matches.
+3. The owner can filter all metrics, charts, and the match list by date range (`24h`, `7d`, `30d`, `All time`) and game mode (`All`, `PvP`, `AI`), refresh data on demand, and sign out.
+
+**Done when:**
+- `/admin` and all `/api/admin/*` endpoints fail closed when `ADMIN_PASSWORD` is unset and require a valid signed `HttpOnly` session cookie otherwise, with per-IP rate limiting on login attempts.
+- Dashboard displays total games, PvP vs AI split, completion rate (`all_sunk` %), average match duration, average shots per match, a time-series volume chart, an end-reason breakdown, and a paginated recent-matches table sourced from SQLite.
+- Date range (`24h`, `7d`, `30d`, `All time`) and mode (`All`, `PvP`, `AI`) filters update KPIs, charts, and the recent matches table consistently, and the layout remains usable from 360 px mobile screens up to desktop viewports.

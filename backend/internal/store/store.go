@@ -84,6 +84,14 @@ func initSchema(db *sql.DB) error {
 			return fmt.Errorf("add is_ai column to games table: %w", err)
 		}
 	}
+
+	indexes := `
+	CREATE INDEX IF NOT EXISTS idx_games_ended_at ON games(ended_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_games_is_ai_ended_at ON games(is_ai, ended_at DESC);
+	`
+	if _, err := db.Exec(indexes); err != nil {
+		return fmt.Errorf("create games indexes: %w", err)
+	}
 	return nil
 }
 

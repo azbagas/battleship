@@ -51,7 +51,7 @@ docker compose up --build
 Access frontend at `http://localhost:3000` and backend health check at `http://localhost:8080/healthz`.
 
 ## Configuration
-The backend runs zero-config with sensible defaults out of the box. Key environment variables (full list in [`backend/.env.example`](backend/.env.example)):
+The backend runs zero-config with sensible defaults out of the box and automatically loads `backend/.env` (without overriding existing OS environment variables) when present. Key environment variables (full list in [`backend/.env.example`](backend/.env.example)):
 - `PORT`: HTTP/WebSocket listening port (default: `8080`).
 - `LOG_LEVEL` / `LOG_FORMAT`: Structured logging level (`INFO`, `DEBUG`, `WARN`, `ERROR`) and format (`text`, `json`).
 - `DB_PATH`: SQLite database file path for finished game records (default: `battleship.db`).
@@ -60,6 +60,8 @@ The backend runs zero-config with sensible defaults out of the box. Key environm
 - `MAX_CONNS_PER_IP`: Max concurrent WebSocket connections per IP address (default: `10`).
 - `TRUST_PROXY`: Whether to trust `X-Real-IP` / `X-Forwarded-For` headers from a reverse proxy (default: `false`; set `true` behind Nginx/Caddy).
 - `RATE_LIMIT_MESSAGES_PER_SEC` / `RATE_LIMIT_BURST`: Per-connection token bucket rate limiter (defaults: `10.0` msg/s, `20.0` burst).
+- `ADMIN_PASSWORD`: Password enabling the owner-only `/admin` analytics dashboard (disabled by default when empty).
+- `ADMIN_COOKIE_SECRET` / `ADMIN_COOKIE_SECURE`: Optional HMAC signing secret and explicit `Secure` cookie override for `/api/admin` sessions.
 
 ### Test
 ```bash
