@@ -176,6 +176,8 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
           winnerPlayerId: state.winnerPlayerId!,
           reason: state.endReason || 'all_sunk',
           totalShots: shotCount > 0 ? shotCount : (prev?.totalShots ?? 0),
+          durationSec:
+            typeof state.durationSec === 'number' ? state.durationSec : prev?.durationSec,
         }))
       }
       if (Array.isArray(state.shotLog) && state.shotLog.length > 0) {

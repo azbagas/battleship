@@ -326,7 +326,7 @@ Real-time differential update when a PvP room is created or transitions phase (`
 
 ### 6.3 Room & Ready-Up
 #### `room.state`
-Full authoritative snapshot of the room state.
+Full authoritative snapshot of the room state (when `phase` is `"finished"`, also includes `winnerPlayerId`, `endReason`, `durationSec`, and `shotLog`).
 ```json
 {
   "type": "room.state",
@@ -432,7 +432,8 @@ Broadcasts match conclusion.
   "payload": {
     "winnerPlayerId": "p_1",
     "reason": "all_sunk", // "all_sunk", "forfeit", "disconnect_timeout", "abandoned"
-    "totalShots": 42
+    "totalShots": 42,
+    "durationSec": 185
   }
 }
 ```

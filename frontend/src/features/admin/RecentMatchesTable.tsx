@@ -6,7 +6,8 @@ import {
   PAGE_SIZE_OPTIONS,
   PageSizeOption,
 } from './adminApi'
-import { formatDuration, formatEndReasonLabel } from './formatters'
+import { formatEndReasonLabel } from './formatters'
+import { formatMatchDuration } from '../../utils/formatDuration'
 
 interface RecentMatchesTableProps {
   data: GameListPage
@@ -147,7 +148,7 @@ export const RecentMatchesTable: React.FC<RecentMatchesTableProps> = ({
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right text-slate-300 whitespace-nowrap tabular-nums">
-                      {formatDuration(game.durationSec)}
+                      {formatMatchDuration(game.durationSec)}
                     </td>
                     <td className="py-2.5 px-4 text-right text-slate-200 font-medium whitespace-nowrap tabular-nums">
                       {game.totalShots}

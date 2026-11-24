@@ -12,13 +12,3 @@ export function getEndReasonMeta(reason: string): { label: string; color: string
 export function formatEndReasonLabel(reason: string): string {
   return getEndReasonMeta(reason).label
 }
-
-export function formatDuration(seconds: number): string {
-  const rounded = Math.max(0, Math.round(seconds))
-  const mins = Math.floor(rounded / 60)
-  const secs = rounded % 60
-  if (mins === 0) {
-    return `${secs}s`
-  }
-  return `${mins}m ${String(secs).padStart(2, '0')}s`
-}

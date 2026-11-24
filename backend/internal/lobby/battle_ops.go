@@ -21,6 +21,7 @@ type shotDispatch struct {
 	winnerID      string
 	endReason     string
 	totalShots    int
+	durationSec   int64
 	nextTurnID    string
 	nextDeadline  time.Time
 	hostView      RoomStateView
@@ -207,9 +208,11 @@ func (m *LobbyManager) executeShotLocked(
 		room.Phase = PhaseFinished
 		room.WinnerPlayerID = shooterID
 		room.EndReason = endReasonAllSunk
+		room.EndedAt = m.clock.Now()
 		dispatch.winnerID = shooterID
 		dispatch.endReason = endReasonAllSunk
-		slog.Info("game over: all ships sunk", "roomId", room.ID, "winnerId", shooterID, "totalShots", len(room.ShotLog), "auto", auto)
+		dispatch.durationSec = room.matchDurationSec(room.EndedAt)
+		slog.Info("game over: all ships sunk", "roomId", room.ID, "winnerId", shooterID, "totalShots", len(room.ShotLog), "durationSec", dispatch.durationSec, "auto", auto)
 		m.recordGameLocked(room)
 		if !room.IsAI {
 			dispatch.lobbyRoomView = m.buildLobbyRoomViewLocked(room)
@@ -246,6 +249,7 @@ func (m *LobbyManager) dispatchShotOutcome(d shotDispatch) {
 			WinnerPlayerID: d.winnerID,
 			Reason:         d.endReason,
 			TotalShots:     d.totalShots,
+			DurationSec:    d.durationSec,
 		})
 		if !d.isAI && d.lobbyRoomView.ID != "" {
 			m.broadcastLobbyUpsert(d.subscribers, d.lobbyRoomView, d.totalRooms)

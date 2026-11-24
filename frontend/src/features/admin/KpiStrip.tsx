@@ -1,6 +1,6 @@
 import React from 'react'
 import { AnalyticsSummary } from './adminApi'
-import { formatDuration } from './formatters'
+import { formatMatchDuration } from '../../utils/formatDuration'
 
 interface KpiStripProps {
   summary: AnalyticsSummary
@@ -59,7 +59,7 @@ export const KpiStrip: React.FC<KpiStripProps> = ({ summary }) => {
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4">
         <p className="text-xs text-slate-400">Avg match duration</p>
         <p data-testid="kpi-avg-duration" className="mt-1.5 text-2xl font-semibold text-white tabular-nums">
-          {formatDuration(summary.avgDurationSec)}
+          {formatMatchDuration(summary.avgDurationSec)}
         </p>
         <p className="mt-1 text-xs text-slate-400">Placement through game over</p>
       </div>

@@ -1,6 +1,7 @@
 package lobby
 
 import (
+	"math"
 	"time"
 
 	"github.com/azbagas/battleship/backend/internal/game"
@@ -155,6 +156,26 @@ func (r *Room) roleAndOpponent(playerID string) (string, string, bool) {
 	}
 }
 
+// matchDurationSec returns the rounded whole-second duration of the match from StartedAt
+// (falling back to CreatedAt) through endedAt, clamped to >= 0.
+func (r *Room) matchDurationSec(endedAt time.Time) int64 {
+	if endedAt.IsZero() {
+		return 0
+	}
+	startedAt := r.StartedAt
+	if startedAt.IsZero() {
+		startedAt = r.CreatedAt
+	}
+	if startedAt.IsZero() {
+		return 0
+	}
+	dur := int64(math.Round(endedAt.Sub(startedAt).Seconds()))
+	if dur < 0 {
+		return 0
+	}
+	return dur
+}
+
 // ShotRecord logs an individual shot fired during battle.
 type ShotRecord struct {
 	ShooterID string             `json:"shooterId"`
@@ -211,9 +232,10 @@ type RoomStateView struct {
 	TurnDeadline           *time.Time             `json:"turnDeadline,omitempty"`
 	BattleView             *game.PlayerBattleView `json:"battleView,omitempty"`
 	ShotLog                []ShotRecord           `json:"shotLog,omitempty"`
-	WinnerPlayerID         string                 `json:"winnerPlayerId,omitempty"`
-	EndReason              string                 `json:"endReason,omitempty"`
-	OpponentDisconnected   bool                   `json:"opponentDisconnected,omitempty"`
+	WinnerPlayerID          string                 `json:"winnerPlayerId,omitempty"`
+	EndReason               string                 `json:"endReason,omitempty"`
+	DurationSec             *int64                 `json:"durationSec,omitempty"`
+	OpponentDisconnected    bool                   `json:"opponentDisconnected,omitempty"`
 	OpponentGraceDeadline  *time.Time             `json:"opponentGraceDeadline,omitempty"`
 	RematchOfferedBy        string                 `json:"rematchOfferedBy,omitempty"`
 	RematchCancelReason     string                 `json:"rematchCancelReason,omitempty"`

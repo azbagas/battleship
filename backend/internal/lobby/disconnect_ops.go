@@ -150,6 +150,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			room.Phase = PhaseFinished
 			room.WinnerPlayerID = AIPlayerID
 			room.EndReason = endReasonDisconnectTimeout
+			room.EndedAt = m.clock.Now()
 			m.recordGameLocked(room)
 			delete(m.rooms, roomID)
 			_ = m.registry.ClearCurrentRoom(playerID)
@@ -174,6 +175,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			room.Phase = PhaseFinished
 			room.WinnerPlayerID = ""
 			room.EndReason = endReasonAbandoned
+			room.EndedAt = m.clock.Now()
 			slog.Info("match abandoned: both players disconnected when grace period expired", "roomId", roomID)
 			m.recordGameLocked(room)
 			delete(m.rooms, roomID)
@@ -189,11 +191,13 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 		room.Phase = PhaseFinished
 		room.WinnerPlayerID = opponentID
 		room.EndReason = endReasonDisconnectTimeout
+		room.EndedAt = m.clock.Now()
 		_ = m.registry.ClearCurrentRoom(playerID)
 		totalShots := len(room.ShotLog)
+		durationSec := room.matchDurationSec(room.EndedAt)
 		oppView := m.buildRoomStateViewLocked(room, opponentRole)
 
-		slog.Info("game over via disconnect timeout", "roomId", roomID, "winnerId", opponentID, "loserId", playerID, "totalShots", totalShots)
+		slog.Info("game over via disconnect timeout", "roomId", roomID, "winnerId", opponentID, "loserId", playerID, "totalShots", totalShots, "durationSec", durationSec)
 		m.recordGameLocked(room)
 		lobbyRoomView := m.buildLobbyRoomViewLocked(room)
 		totalRooms := m.activeRoomsCountLocked()
@@ -204,6 +208,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			WinnerPlayerID: opponentID,
 			Reason:         endReasonDisconnectTimeout,
 			TotalShots:     totalShots,
+			DurationSec:    durationSec,
 		})
 		m.send(opponentID, "room.state", oppView)
 		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)

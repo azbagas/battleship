@@ -322,6 +322,7 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	room.Phase = PhaseFinished
 	room.WinnerPlayerID = opponentID
 	room.EndReason = endReasonForfeit
+	room.EndedAt = m.clock.Now()
 	m.recordGameLocked(room)
 
 	_ = m.registry.ClearCurrentRoom(playerID)
@@ -333,6 +334,7 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	}
 
 	totalShots := len(room.ShotLog)
+	durationSec := room.matchDurationSec(room.EndedAt)
 	var opponentView RoomStateView
 	var lobbyRoomView WaitingRoomView
 	if opponentID != "" && !isAI {
@@ -344,7 +346,7 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	subscribers := m.subscriberListLocked()
 	roomID := room.ID
 
-	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots, "isAi", isAI)
+	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots, "durationSec", durationSec, "isAi", isAI)
 	m.mu.Unlock()
 
 	m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
@@ -354,6 +356,7 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 			WinnerPlayerID: opponentID,
 			Reason:         endReasonForfeit,
 			TotalShots:     totalShots,
+			DurationSec:    durationSec,
 		})
 		m.send(opponentID, "room.state", opponentView)
 	}

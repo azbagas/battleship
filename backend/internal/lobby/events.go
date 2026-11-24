@@ -43,6 +43,7 @@ type GameOverPayload struct {
 	WinnerPlayerID string `json:"winnerPlayerId"`
 	Reason         string `json:"reason"`
 	TotalShots     int    `json:"totalShots"`
+	DurationSec    int64  `json:"durationSec"`
 }
 
 // OpponentDisconnectedPayload notifies a player that their opponent lost connection.

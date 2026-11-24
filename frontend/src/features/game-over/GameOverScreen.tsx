@@ -3,6 +3,7 @@ import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
 import { getRoomParticipants } from '../../utils/roomParticipants'
+import { formatMatchDuration } from '../../utils/formatDuration'
 
 export const GameOverScreen: React.FC = () => {
   const {
@@ -35,6 +36,8 @@ export const GameOverScreen: React.FC = () => {
   const isWinner = !isAbandoned && winnerPlayerId === player?.playerId
   const winnerName = isAbandoned ? 'None (Abandoned)' : isWinner ? playerName : opponentName
   const totalShots = gameOverResult?.totalShots ?? 0
+  const durationSec = gameOverResult?.durationSec ?? activeRoom?.durationSec
+  const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec >= 0
 
   const isNormalEnd = gameOverReason === 'all_sunk'
   const isAIMatch = Boolean(activeRoom?.isAi)
@@ -151,10 +154,53 @@ export const GameOverScreen: React.FC = () => {
               {opponentSunkShips.length}/5 Sunk
             </span>
           </div>
+          {hasDuration && (
+            <div
+              className={`${
+                totalShots > 0
+                  ? 'p-3 rounded-lg bg-slate-950/70 border border-slate-800'
+                  : 'col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center'
+              }`}
+            >
+              <span
+                className={`text-slate-400 text-[10px] uppercase ${
+                  totalShots > 0 ? 'block' : ''
+                }`}
+              >
+                Playtime
+              </span>
+              <span
+                data-testid="gameover-playtime"
+                className={`text-cyan-400 font-bold tabular-nums ${
+                  totalShots > 0 ? 'text-sm block mt-0.5' : ''
+                }`}
+              >
+                {formatMatchDuration(durationSec)}
+              </span>
+            </div>
+          )}
           {totalShots > 0 && (
-            <div className="col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center">
-              <span className="text-slate-400 text-[10px] uppercase">Total Salvos Fired</span>
-              <span className="text-cyan-400 font-bold">{totalShots}</span>
+            <div
+              className={`${
+                hasDuration
+                  ? 'p-3 rounded-lg bg-slate-950/70 border border-slate-800'
+                  : 'col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center'
+              }`}
+            >
+              <span
+                className={`text-slate-400 text-[10px] uppercase ${
+                  hasDuration ? 'block' : ''
+                }`}
+              >
+                Total Salvos Fired
+              </span>
+              <span
+                className={`text-cyan-400 font-bold tabular-nums ${
+                  hasDuration ? 'text-sm block mt-0.5' : ''
+                }`}
+              >
+                {totalShots}
+              </span>
             </div>
           )}
         </div>

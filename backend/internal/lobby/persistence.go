@@ -16,7 +16,9 @@ func (m *LobbyManager) recordGameLocked(room *Room) {
 		return
 	}
 	room.Recorded = true
-	room.EndedAt = m.clock.Now()
+	if room.EndedAt.IsZero() {
+		room.EndedAt = m.clock.Now()
+	}
 
 	var winnerSlot *int
 	if room.WinnerPlayerID != "" {

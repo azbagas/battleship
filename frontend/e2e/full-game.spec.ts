@@ -146,6 +146,7 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
 
     await expect(hostPage.getByText('All Ships Sunk')).toBeVisible()
     await expect(guestPage.getByText('All Ships Sunk')).toBeVisible()
+    await expect(hostPage.getByTestId('gameover-playtime')).toBeVisible()
     await expect(hostPage.getByText('Total Salvos Fired')).toBeVisible()
 
     // 7. Mutual Rematch flow starts a fresh Placement phase

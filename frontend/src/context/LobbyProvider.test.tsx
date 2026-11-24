@@ -623,6 +623,7 @@ describe('LobbyProvider', () => {
         winnerPlayerId: 'p1',
         reason: 'all_sunk',
         totalShots: 25,
+        durationSec: 142,
       })
       roomStateHandler!({
         roomId: 'r_draft1',
@@ -632,6 +633,7 @@ describe('LobbyProvider', () => {
         guest: { id: 'p2', name: 'Commander Spock' },
         winnerPlayerId: 'p1',
         endReason: 'all_sunk',
+        durationSec: 142,
         shotLog: [
           {
             shooterId: 'p1',
@@ -649,6 +651,7 @@ describe('LobbyProvider', () => {
     })
 
     expect(result.current.gameOverResult?.totalShots).toBe(2)
+    expect(result.current.gameOverResult?.durationSec).toBe(142)
     expect(result.current.recentEvents).toHaveLength(2)
     expect(result.current.recentEvents[0].cell).toEqual({ x: 1, y: 1 })
   })

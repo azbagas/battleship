@@ -161,6 +161,9 @@ func TestDisconnect_Placement_TimeoutForfeit(t *testing.T) {
 			if payload.Reason != "disconnect_timeout" {
 				t.Errorf("expected reason disconnect_timeout, got %v", payload.Reason)
 			}
+			if payload.DurationSec != 61 {
+				t.Errorf("expected durationSec 61, got %d", payload.DurationSec)
+			}
 		}
 	}
 	if !foundGameOver {
@@ -334,7 +337,9 @@ func TestExplicitForfeit_Placement(t *testing.T) {
 }
 
 func TestExplicitForfeit_Battle(t *testing.T) {
-	_, mgr, _, pHost, pGuest, sHost, sGuest, room := setupBattleTest(t)
+	_, mgr, clock, pHost, pGuest, sHost, sGuest, room := setupBattleTest(t)
+
+	clock.Advance(45 * time.Second)
 
 	// Guest explicitly leaves / forfeits during battle
 	if err := mgr.LeaveRoom(pGuest.ID); err != nil {
@@ -367,7 +372,8 @@ func TestExplicitForfeit_Battle(t *testing.T) {
 	hostMsgs := sHost.getMessages()
 	var foundGameOver bool
 	for _, m := range hostMsgs {
-		if m.msgType == "game.over" {
+		switch m.msgType {
+		case "game.over":
 			foundGameOver = true
 			payload := m.payload.(GameOverPayload)
 			if payload.WinnerPlayerID != pHost.ID {
@@ -375,6 +381,14 @@ func TestExplicitForfeit_Battle(t *testing.T) {
 			}
 			if payload.Reason != "forfeit" {
 				t.Errorf("expected reason forfeit, got %v", payload.Reason)
+			}
+			if payload.DurationSec != 45 {
+				t.Errorf("expected durationSec 45, got %d", payload.DurationSec)
+			}
+		case "room.state":
+			view := m.payload.(RoomStateView)
+			if view.Phase == PhaseFinished && (view.DurationSec == nil || *view.DurationSec != 45) {
+				t.Errorf("expected finished room.state durationSec 45, got %+v", view.DurationSec)
 			}
 		}
 	}

@@ -256,7 +256,7 @@ func TestBattle_TurnTimerAutoShot(t *testing.T) {
 }
 
 func TestBattle_WinResolution(t *testing.T) {
-	_, mgr, _, pHost, pGuest, sHost, _, _ := setupPlacementTest(t)
+	_, mgr, clock, pHost, pGuest, sHost, _, _ := setupPlacementTest(t)
 
 	_ = mgr.SubmitFleet(pHost.ID, validFleetForTest())
 	_ = mgr.SubmitFleet(pGuest.ID, validGuestFleetForTest())
@@ -280,6 +280,10 @@ func TestBattle_WinResolution(t *testing.T) {
 
 	// Host systematically sinks all guest ships (guest shoots harmless misses on their turns)
 	for i, c := range guestCells {
+		if i == len(guestCells)-1 {
+			// Advance 15s (within the 30s turn timer) before the winning shot
+			clock.Advance(15 * time.Second)
+		}
 		err := mgr.FireShot(pHost.ID, c)
 		if err != nil {
 			t.Fatalf("host shot %d at %v failed: %v", i, c, err)
@@ -305,6 +309,15 @@ func TestBattle_WinResolution(t *testing.T) {
 	}
 	if gameResult.Reason != "all_sunk" {
 		t.Errorf("expected reason all_sunk, got %v", gameResult.Reason)
+	}
+	if gameResult.DurationSec != 15 {
+		t.Errorf("expected durationSec 15, got %d", gameResult.DurationSec)
+	}
+
+	hostStates := filterMessages(sHost, "room.state")
+	lastState := hostStates[len(hostStates)-1].payload.(RoomStateView)
+	if lastState.Phase != PhaseFinished || lastState.DurationSec == nil || *lastState.DurationSec != 15 {
+		t.Errorf("expected finished room.state durationSec 15, got %+v", lastState.DurationSec)
 	}
 
 	// Subsequent shots must be rejected with ErrGameOver

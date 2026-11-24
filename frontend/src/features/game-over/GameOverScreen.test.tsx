@@ -86,6 +86,7 @@ describe('GameOverScreen', () => {
       winnerPlayerId: 'p_host',
       reason: 'all_sunk',
       totalShots: 32,
+      durationSec: 185,
     },
     fireShot: vi.fn(),
     opponentDisconnectDeadline: null,
@@ -123,7 +124,28 @@ describe('GameOverScreen', () => {
     expect(screen.getByText('All Ships Sunk')).toBeInTheDocument()
     expect(screen.getByText('2/5 Sunk')).toBeInTheDocument()
     expect(screen.getByText('5/5 Sunk')).toBeInTheDocument()
+    expect(screen.getByText('Playtime')).toBeInTheDocument()
+    expect(screen.getByTestId('gameover-playtime')).toHaveTextContent('3m 05s')
     expect(screen.getByText('32')).toBeInTheDocument()
+  })
+
+  it('renders playtime from activeRoom fallback when gameOverResult lacks durationSec and totalShots is 0', () => {
+    const lobby = createMockLobby({
+      activeRoom: {
+        ...baseRoom,
+        endReason: 'forfeit',
+        durationSec: 42,
+      },
+      gameOverResult: {
+        winnerPlayerId: 'p_host',
+        reason: 'forfeit',
+        totalShots: 0,
+      },
+    })
+    renderComponent(lobby)
+
+    expect(screen.getByTestId('gameover-playtime')).toHaveTextContent('42s')
+    expect(screen.queryByText('Total Salvos Fired')).toBeNull()
   })
 
   it('renders defeat outcome when the user is the loser', () => {

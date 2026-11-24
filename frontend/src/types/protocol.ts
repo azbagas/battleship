@@ -184,6 +184,7 @@ export interface GameOverPayload {
   winnerPlayerId: string
   reason: 'all_sunk' | 'forfeit' | 'disconnect_timeout' | 'abandoned' | string
   totalShots: number
+  durationSec?: number
 }
 
 export interface OpponentDisconnectedPayload {
@@ -230,6 +231,7 @@ export interface RoomStatePayload {
   battleView?: PlayerBattleView
   winnerPlayerId?: string
   endReason?: string
+  durationSec?: number
   shotLog?: ShotRecordPayload[]
   opponentDisconnected?: boolean
   opponentGraceDeadline?: string
