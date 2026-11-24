@@ -261,11 +261,6 @@ export const HomeScreen: React.FC = () => {
           </form>
         )}
       </div>
-
-      {/* Footer Tagline */}
-      <footer className="mt-6 text-center text-xs text-slate-500">
-        Server-authoritative naval combat over WebSockets
-      </footer>
     </div>
   )
 }
