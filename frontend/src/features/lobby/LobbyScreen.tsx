@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bot, Users } from 'lucide-react'
+import { Bot, CircleHelp, Users } from 'lucide-react'
 import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
@@ -97,55 +97,28 @@ export const LobbyScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Room Capacity Status */}
-        <div className="mb-6 p-4 rounded-xl bg-slate-950/60 border border-slate-800/80">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-slate-400">Global Sector Capacity:</span>
-            <span
-              data-testid="capacity-count"
-              className={`text-xs font-mono font-semibold ${
-                isRoomCapReached ? 'text-amber-400' : 'text-cyan-400'
-              }`}
+        {/* 10-Room Cap Notice */}
+        {isRoomCapReached && (
+          <div
+            role="alert"
+            className="mb-6 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2"
+          >
+            <svg
+              className="w-4 h-4 text-amber-400 mt-0.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
             >
-              {totalRooms} / {maxRooms} active rooms
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+            <span>
+              Maximum capacity reached (10 rooms). New public rooms cannot be created until an active game completes. You may still join an available waiting room below or play vs AI.
             </span>
           </div>
-
-          {/* Capacity Progress Bar */}
-          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className={`h-full transition-all duration-300 ${
-                isRoomCapReached ? 'bg-amber-400' : 'bg-cyan-500'
-              }`}
-              style={{
-                width: `${Math.min(100, Math.max(0, (totalRooms / maxRooms) * 100))}%`,
-              }}
-            />
-          </div>
-
-          {/* 10-Room Cap Notice */}
-          {isRoomCapReached && (
-            <div
-              role="alert"
-              className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2"
-            >
-              <svg
-                className="w-4 h-4 text-amber-400 mt-0.5 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-              <span>
-                Maximum capacity reached (10 rooms). New public rooms cannot be created until an active game completes. You may still join an available waiting room below or play vs AI.
-              </span>
-            </div>
-          )}
-        </div>
+        )}
 
         {/* In-Lobby Error Alert */}
         {lobbyError && (
@@ -183,9 +156,34 @@ export const LobbyScreen: React.FC = () => {
             <h2 className="text-sm font-semibold text-white tracking-wide uppercase">
               Game Rooms
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-slate-800 text-[11px] font-mono text-slate-300">
-              {rooms.length}
+            <span
+              data-testid="capacity-count"
+              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+                isRoomCapReached
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : 'bg-slate-800 border-slate-700/70 text-cyan-300'
+              }`}
+            >
+              {totalRooms} / {maxRooms}
             </span>
+            <div className="relative inline-flex items-center group">
+              <button
+                type="button"
+                data-testid="capacity-help-trigger"
+                aria-label="Room capacity information"
+                aria-describedby="room-capacity-tooltip"
+                className="inline-flex items-center justify-center text-slate-400 hover:text-cyan-300 focus:text-cyan-300 transition cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-full"
+              >
+                <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <div
+                id="room-capacity-tooltip"
+                role="tooltip"
+                className="pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-20 w-max max-w-[220px] sm:max-w-xs px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] leading-snug text-slate-200 shadow-xl text-center"
+              >
+                {`${totalRooms} ${totalRooms === 1 ? 'room' : 'rooms'} of ${maxRooms} maximum rooms currently active`}
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

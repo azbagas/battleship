@@ -340,4 +340,54 @@ describe('LobbyScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
     expect(joinRoom).toHaveBeenCalledWith('r_open')
   })
+
+  it('renders capacity badge with hover tooltip beside Game Rooms', () => {
+    const { rerender } = render(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider value={{ ...defaultMockLobby, totalRooms: 1, maxRooms: 10 }}>
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    const capacityBadge = screen.getByTestId('capacity-count')
+    expect(capacityBadge).toHaveTextContent('1 / 10')
+    expect(capacityBadge).toHaveClass('text-cyan-300')
+
+    const helpTrigger = screen.getByTestId('capacity-help-trigger')
+    const tooltipId = helpTrigger.getAttribute('aria-describedby')
+    expect(tooltipId).toBeTruthy()
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toHaveAttribute('id', tooltipId!)
+    expect(tooltip).toHaveTextContent('1 room of 10 maximum rooms currently active')
+
+    rerender(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider value={{ ...defaultMockLobby, totalRooms: 3, maxRooms: 10 }}>
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.getByTestId('capacity-count')).toHaveTextContent('3 / 10')
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      '3 rooms of 10 maximum rooms currently active',
+    )
+
+    rerender(
+      <SessionContext.Provider value={defaultMockSession}>
+        <LobbyContext.Provider
+          value={{ ...defaultMockLobby, totalRooms: 10, maxRooms: 10, isRoomCapReached: true }}
+        >
+          <LobbyScreen />
+        </LobbyContext.Provider>
+      </SessionContext.Provider>,
+    )
+
+    expect(screen.getByTestId('capacity-count')).toHaveTextContent('10 / 10')
+    expect(screen.getByTestId('capacity-count')).toHaveClass('text-amber-300')
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      '10 rooms of 10 maximum rooms currently active',
+    )
+  })
 })
