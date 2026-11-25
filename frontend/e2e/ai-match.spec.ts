@@ -7,7 +7,7 @@ test('single player launches Play vs AI, battles AI opponent, restores on reload
   await page.goto('/')
 
   // 1. Enter display name and enter Lobby
-  await page.getByLabel('Callsign / Display Name').fill('Solo Captain')
+  await page.getByLabel('Display Name').fill('Solo Captain')
   await page.getByRole('button', { name: 'Play Battleship' }).click()
   await expect(page.getByTestId('lobby-card')).toBeVisible()
 

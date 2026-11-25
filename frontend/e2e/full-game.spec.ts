@@ -49,7 +49,7 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
   try {
     // 1. Host lands on Home screen, enters display name, and reaches the Lobby
     await hostPage.goto('/')
-    await hostPage.getByLabel('Callsign / Display Name').fill('Admiral Nimitz')
+    await hostPage.getByLabel('Display Name').fill('Admiral Nimitz')
     await hostPage.getByRole('button', { name: 'Play Battleship' }).click()
     await expect(hostPage.getByTestId('lobby-card')).toBeVisible()
 
@@ -62,7 +62,7 @@ test('two browsers complete a full Battleship game and trigger a rematch', async
 
     // Guest connects -> both browsers update live to initialCount + 1
     await guestPage.goto('/')
-    await guestPage.getByLabel('Callsign / Display Name').fill('Commander Halsey')
+    await guestPage.getByLabel('Display Name').fill('Commander Halsey')
     await guestPage.getByRole('button', { name: 'Play Battleship' }).click()
 
     await expect(guestPage.getByTestId('lobby-card')).toBeVisible()

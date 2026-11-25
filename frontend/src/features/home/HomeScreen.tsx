@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useSession } from '../../context/SessionContext'
 import { sanitizeDisplayName } from '../../utils/sanitize'
-import { ConnectionBadge } from '../../components/ConnectionBadge'
 import { BrandLogo } from '../../components/BrandLogo'
 
 export const HomeScreen: React.FC = () => {
@@ -56,19 +55,20 @@ export const HomeScreen: React.FC = () => {
 
   return (
     <div className="w-full max-w-md mx-auto">
+      {/* Centered Brand & Title Header Outside Card */}
+      <header
+        data-testid="home-title-header"
+        className="flex items-center justify-center gap-3 mb-5 sm:mb-6"
+      >
+        <BrandLogo size="md" />
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Battleship</h1>
+      </header>
+
       {/* Tactical Card */}
-      <div className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-6 md:p-8 shadow-2xl border border-slate-800 text-slate-100">
-        {/* Top Header & Status */}
-        <div className="flex items-center justify-between pb-6 border-b border-slate-800/80 mb-6">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="sm" />
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-white">Battleship</h1>
-              <p className="text-xs text-slate-400">Naval Combat Command</p>
-            </div>
-          </div>
-          <ConnectionBadge status={connectionStatus} isConflict={isSessionConflict} />
-        </div>
+      <div
+        data-testid="home-card"
+        className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-6 md:p-8 shadow-2xl border border-slate-800 text-slate-100"
+      >
 
         {/* Tab Conflict Notice */}
         {isSessionConflict && (
@@ -193,7 +193,7 @@ export const HomeScreen: React.FC = () => {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label htmlFor="displayName" className="text-xs font-medium text-slate-300">
-                  Callsign / Display Name
+                  Display Name
                 </label>
                 <span
                   className={`text-[11px] font-mono ${
@@ -214,15 +214,12 @@ export const HomeScreen: React.FC = () => {
                   maxLength={25}
                   value={nameInput}
                   onChange={handleInputChange}
-                  placeholder="e.g. Admiral Nimitz"
+                  placeholder="e.g. Tsumugi Kotobuki"
                   autoComplete="off"
                   disabled={isConnecting}
                   className="w-full px-4 py-3 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 text-white placeholder-slate-500 text-sm outline-none transition disabled:opacity-50"
                 />
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                1–20 characters. Persists across browser refreshes.
-              </p>
             </div>
 
             <button

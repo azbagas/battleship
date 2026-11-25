@@ -74,7 +74,7 @@ describe('App & Session Lifecycle', () => {
 
     // Verify initial home screen
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Battleship')
-    const input = screen.getByLabelText(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText(/^Display Name$/i)
 
     fireEvent.change(input, { target: { value: 'Admiral Yi' } })
     fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
@@ -207,7 +207,7 @@ describe('App & Session Lifecycle', () => {
     fireEvent.click(freshBtn)
 
     expect(sessionStore.loadSession().sessionToken).toBeNull()
-    expect(screen.getByLabelText(/Callsign \/ Display Name/i)).toHaveValue('Captain Kirk')
+    expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Captain Kirk')
   })
 
   it('allows host to create a room, see the Host Waiting Room UI, and cancel it', async () => {

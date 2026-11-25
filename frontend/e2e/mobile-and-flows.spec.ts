@@ -30,16 +30,16 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await desktopPage.goto('/')
     await mobilePage.goto('/')
 
-    await expect(desktopPage.getByLabel('Callsign / Display Name')).toBeVisible()
-    await expect(mobilePage.getByLabel('Callsign / Display Name')).toBeVisible()
+    await expect(desktopPage.getByLabel('Display Name')).toBeVisible()
+    await expect(mobilePage.getByLabel('Display Name')).toBeVisible()
     await assertNoHorizontalOverflow(mobilePage, 'Mobile Home Screen')
     await maybeScreenshot(mobilePage, '01-mobile-home.png')
 
     // Login on both viewports
-    await desktopPage.getByLabel('Callsign / Display Name').fill('DesktopHost')
+    await desktopPage.getByLabel('Display Name').fill('DesktopHost')
     await desktopPage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    await mobilePage.getByLabel('Callsign / Display Name').fill('MobileGuest')
+    await mobilePage.getByLabel('Display Name').fill('MobileGuest')
     await mobilePage.getByRole('button', { name: 'Play Battleship' }).click()
 
     await expect(desktopPage.getByTestId('lobby-card')).toBeVisible()
@@ -165,7 +165,7 @@ test('observer sees joined PvP rooms as disabled across phases until closed', as
       [observerPage, 'ObserverMobile'],
     ] as const) {
       await page.goto('/')
-      await page.getByLabel('Callsign / Display Name').fill(name)
+      await page.getByLabel('Display Name').fill(name)
       await page.getByRole('button', { name: 'Play Battleship' }).click()
       await expect(page.getByTestId('lobby-card')).toBeVisible()
     }
