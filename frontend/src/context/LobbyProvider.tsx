@@ -510,6 +510,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       if (
         err.code === ErrorCode.SessionAlreadyActive ||
         err.code === ErrorCode.SessionNotResumable ||
+        err.code === ErrorCode.SessionIdleTimeout ||
         err.code === ErrorCode.InvalidHandshake ||
         err.code === ErrorCode.InvalidName
       ) {

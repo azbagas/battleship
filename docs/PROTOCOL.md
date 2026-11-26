@@ -35,6 +35,8 @@ This document specifies the wire format, message catalog, state machine, and ope
 | **Outbound Write Timeout** | 5s / 64-frame queue | — | Slow/unresponsive consumers are disconnected with `StatusGoingAway` (1001). |
 | **Handshake Deadline** | 5 seconds | — | Connection closed with `StatusPolicyViolation` (1008) if valid `hello` frame is not received. |
 | **Heartbeat Ping/Pong** | 15s interval, 5s timeout | — | Dead socket detected and closed; triggers 60s disconnect grace period if player is in an active match. |
+| **Session Inactivity Timeout** | 900s (15 min) | `IDLE_TIMEOUT_SEC` | Releases any room or forfeits any active match, sends `error` (`SESSION_IDLE_TIMEOUT`), deletes session, and closes with `StatusNormalClosure` (1000). |
+| **Battle AFK Timeout** | 60s after first auto-shot | — | Cleared on next manual `battle.fire`; expiry awards opponent `disconnect_timeout` win, sends `SESSION_IDLE_TIMEOUT`, and closes AFK socket with `1000`. |
 | **Graceful Shutdown** | 5-second drain | — | Halts upgrades (HTTP 503), cleanly closes active connections with `StatusGoingAway` (1001). |
 
 ---

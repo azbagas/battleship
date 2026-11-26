@@ -38,6 +38,7 @@ export class WebSocketClient {
   private isExplicitDisconnect = false
   private hasSessionConflict = false
   private isSessionNotResumable = false
+  private isSessionIdleTimeout = false
 
   // Event listener registries
   private statusListeners = new Set<StatusListener>()
@@ -111,6 +112,7 @@ export class WebSocketClient {
     this.isExplicitDisconnect = false
     this.hasSessionConflict = false
     this.isSessionNotResumable = false
+    this.isSessionIdleTimeout = false
     this.clearReconnectTimer()
 
     this.establishConnection()
@@ -212,7 +214,7 @@ export class WebSocketClient {
     }
 
     socket.onerror = () => {
-      if (this.ws !== socket || this.isSessionNotResumable) return
+      if (this.ws !== socket || this.isSessionNotResumable || this.isSessionIdleTimeout) return
       this.setStatus('error', 'Connection error')
     }
 
@@ -230,7 +232,7 @@ export class WebSocketClient {
         return
       }
 
-      if (this.isSessionNotResumable) {
+      if (this.isSessionNotResumable || this.isSessionIdleTimeout) {
         this.setStatus('disconnected')
         return
       }
@@ -265,6 +267,8 @@ export class WebSocketClient {
         this.hasSessionConflict = true
       } else if (errPayload.code === ErrorCode.SessionNotResumable) {
         this.isSessionNotResumable = true
+      } else if (errPayload.code === ErrorCode.SessionIdleTimeout) {
+        this.isSessionIdleTimeout = true
       }
       for (const listener of this.errorListeners) {
         try {
@@ -273,7 +277,7 @@ export class WebSocketClient {
           console.error('Error in error listener:', err)
         }
       }
-      if (this.isSessionNotResumable) {
+      if (this.isSessionNotResumable || this.isSessionIdleTimeout) {
         this.closeCurrentWebSocket()
         this.setStatus('disconnected')
       }
@@ -293,7 +297,14 @@ export class WebSocketClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.isExplicitDisconnect || this.hasSessionConflict || this.isSessionNotResumable) return
+    if (
+      this.isExplicitDisconnect ||
+      this.hasSessionConflict ||
+      this.isSessionNotResumable ||
+      this.isSessionIdleTimeout
+    ) {
+      return
+    }
 
     this.clearReconnectTimer()
     const delay = Math.min(
@@ -304,7 +315,12 @@ export class WebSocketClient {
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      if (!this.isExplicitDisconnect && !this.hasSessionConflict && !this.isSessionNotResumable) {
+      if (
+        !this.isExplicitDisconnect &&
+        !this.hasSessionConflict &&
+        !this.isSessionNotResumable &&
+        !this.isSessionIdleTimeout
+      ) {
         this.establishConnection()
       }
     }, delay)

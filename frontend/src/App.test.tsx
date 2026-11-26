@@ -168,6 +168,47 @@ describe('App & Session Lifecycle', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('returns player to HomeScreen with inactivity notice on SESSION_IDLE_TIMEOUT', async () => {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/^Display Name$/i), { target: { value: 'Captain Idle' } })
+    fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
+
+    ws.receive('hello.ok', {
+      playerId: 'p_idle',
+      sessionToken: 'tok_idle_1',
+      displayName: 'Captain Idle',
+      restoredState: null,
+    })
+    ws.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+
+    ws.receive('error', {
+      code: ErrorCode.SessionIdleTimeout,
+      message: 'Signed out due to inactivity.',
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(screen.getByText('Signed out due to inactivity.')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Captain Idle')
+    })
+    expect(sessionStore.loadSession().sessionToken).toBeNull()
+  })
+
   it('handles SESSION_ALREADY_ACTIVE by displaying warning and allowing fresh session', async () => {
     sessionStore.saveSession('duplicate-token', 'Captain Kirk')
 

@@ -329,6 +329,63 @@ func TestHandshake_ResumeOnlyDeclinesRoomlessAndRestoresActiveRoom(t *testing.T)
 	}
 }
 
+func TestSession_IdleTimeoutSignsOutAndReleasesRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, reg, mgr, _ := setupTestServerWithHandlerOpts(t, []HandlerOption{
+		WithRateLimit(100, 100),
+		WithIdleTimeout(150 * time.Millisecond),
+	})
+
+	conn, ok1, _ := connectAndHandshake(t, ctx, server.URL, "IdleCaptain", "")
+	defer func() {
+		_ = conn.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	// Create a waiting room, then stop sending client messages
+	createData, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
+	if err := conn.Write(ctx, websocket.MessageText, createData); err != nil {
+		t.Fatalf("failed to write lobby.create: %v", err)
+	}
+	roomType, _ := readNonPresenceEnvelope(t, ctx, conn)
+	if roomType != TypeRoomState {
+		t.Fatalf("expected %s, got %s", TypeRoomState, roomType)
+	}
+
+	// Wait for server idle timeout to send SESSION_IDLE_TIMEOUT and close the socket
+	msgType, payloadBytes := readNonPresenceEnvelope(t, ctx, conn)
+	if msgType != TypeError {
+		t.Fatalf("expected %s on idle timeout, got %s (payload: %s)", TypeError, msgType, string(payloadBytes))
+	}
+	var errPayload ErrorPayload
+	_ = json.Unmarshal(payloadBytes, &errPayload)
+	if errPayload.Code != ErrCodeSessionIdleTimeout {
+		t.Errorf("expected %s, got %s", ErrCodeSessionIdleTimeout, errPayload.Code)
+	}
+
+	// Complete the WebSocket close handshake initiated by the server.
+	if _, _, err := conn.Read(ctx); err == nil {
+		t.Fatalf("expected websocket to close after SESSION_IDLE_TIMEOUT")
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		_, exists := reg.GetByID(ok1.PlayerID)
+		if !exists && mgr.GetLobbySnapshot().TotalRooms == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if _, ok := reg.GetByID(ok1.PlayerID); ok {
+		t.Errorf("expected idle-timed-out player session to be removed from registry")
+	}
+	if snap := mgr.GetLobbySnapshot(); snap.TotalRooms != 0 {
+		t.Errorf("expected waiting room to be released on idle timeout, got totalRooms=%d", snap.TotalRooms)
+	}
+}
+
 func TestHandshake_InvalidNameRejected(t *testing.T) {
 	tests := []struct {
 		name        string

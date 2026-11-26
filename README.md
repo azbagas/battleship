@@ -60,6 +60,7 @@ The backend runs zero-config with sensible defaults out of the box and automatic
 - `MAX_CONNS_PER_IP`: Max concurrent WebSocket connections per IP address (default: `10`).
 - `TRUST_PROXY`: Whether to trust `X-Real-IP` / `X-Forwarded-For` headers from a reverse proxy (default: `false`; set `true` behind Nginx/Caddy).
 - `RATE_LIMIT_MESSAGES_PER_SEC` / `RATE_LIMIT_BURST`: Per-connection token bucket rate limiter (defaults: `10.0` msg/s, `20.0` burst).
+- `IDLE_TIMEOUT_SEC`: Inactivity timeout in seconds before a connected player with no client actions is automatically signed out (default: `900` = 15 minutes).
 - `ADMIN_PASSWORD`: Password enabling the owner-only `/admin` analytics dashboard (disabled by default when empty).
 - `ADMIN_COOKIE_SECRET` / `ADMIN_COOKIE_SECURE`: Optional HMAC signing secret and explicit `Secure` cookie override for `/api/admin` sessions.
 

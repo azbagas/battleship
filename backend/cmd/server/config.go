@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 
@@ -23,6 +24,7 @@ type serverConfig struct {
 	MaxConnsPerIP     int
 	RateLimit         float64
 	RateBurst         float64
+	IdleTimeoutSec    int
 	TrustProxy        bool
 	AdminPassword     string
 	AdminCookieSecret string
@@ -120,6 +122,12 @@ func loadConfigFromPaths(configPaths ...string) serverConfig {
 		}
 	}
 
+	if idleStr := strings.TrimSpace(v.GetString("IDLE_TIMEOUT_SEC")); idleStr != "" {
+		if sec, err := strconv.Atoi(idleStr); err == nil && sec > 0 {
+			cfg.IdleTimeoutSec = sec
+		}
+	}
+
 	return cfg
 }
 
@@ -151,6 +159,9 @@ func buildWSOptions(cfg serverConfig) []ws.HandlerOption {
 		opts = append(opts, ws.WithIPLimit(cfg.MaxConnsPerIP))
 	}
 	opts = append(opts, ws.WithRateLimit(cfg.RateLimit, cfg.RateBurst))
+	if cfg.IdleTimeoutSec > 0 {
+		opts = append(opts, ws.WithIdleTimeout(time.Duration(cfg.IdleTimeoutSec)*time.Second))
+	}
 	if cfg.TrustProxy {
 		opts = append(opts, ws.WithTrustProxy(true))
 	}

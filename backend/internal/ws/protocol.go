@@ -140,6 +140,7 @@ const (
 	ErrCodeInvalidName          = "INVALID_NAME"
 	ErrCodeSessionAlreadyActive = "SESSION_ALREADY_ACTIVE"
 	ErrCodeSessionNotResumable  = "SESSION_NOT_RESUMABLE"
+	ErrCodeSessionIdleTimeout   = "SESSION_IDLE_TIMEOUT"
 	ErrCodeBadRequest           = "BAD_REQUEST"
 	ErrCodeRoomCapReached       = "ROOM_CAP_REACHED"
 	ErrCodeAIRoomCapReached     = "AI_ROOM_CAP_REACHED"

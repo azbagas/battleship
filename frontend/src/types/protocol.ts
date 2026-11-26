@@ -254,6 +254,7 @@ export const ErrorCode = {
   InvalidName: 'INVALID_NAME',
   SessionAlreadyActive: 'SESSION_ALREADY_ACTIVE',
   SessionNotResumable: 'SESSION_NOT_RESUMABLE',
+  SessionIdleTimeout: 'SESSION_IDLE_TIMEOUT',
   BadRequest: 'BAD_REQUEST',
   RoomCapReached: 'ROOM_CAP_REACHED',
   AIRoomCapReached: 'AI_ROOM_CAP_REACHED',

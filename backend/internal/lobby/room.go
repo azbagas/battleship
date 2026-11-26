@@ -10,6 +10,7 @@ import (
 const (
 	placementTimeout   = 60 * time.Second
 	turnTimeout        = 30 * time.Second
+	battleAFKTimeout   = 60 * time.Second
 	defaultAITurnDelay = 800 * time.Millisecond
 
 	// AIPlayerID is the virtual player identifier assigned to the server-side AI opponent.
@@ -60,6 +61,8 @@ type Room struct {
 	TurnPlayerID            string
 	TurnDeadline            time.Time
 	TurnTimer               Timer
+	HostAFKTimer            Timer
+	GuestAFKTimer           Timer
 	AITurnTimer             Timer
 	ShotLog                 []ShotRecord
 	WinnerPlayerID          string
@@ -93,7 +96,7 @@ func (r *Room) stopDisconnectTimers() {
 	r.GuestDisconnectDeadline = time.Time{}
 }
 
-// stopMatchTimers stops active placement, turn, and AI thinking timers.
+// stopMatchTimers stops active placement, turn, AFK, and AI thinking timers.
 func (r *Room) stopMatchTimers() {
 	if r.PlacementTimer != nil {
 		r.PlacementTimer.Stop()
@@ -103,9 +106,35 @@ func (r *Room) stopMatchTimers() {
 		r.TurnTimer.Stop()
 		r.TurnTimer = nil
 	}
+	if r.HostAFKTimer != nil {
+		r.HostAFKTimer.Stop()
+		r.HostAFKTimer = nil
+	}
+	if r.GuestAFKTimer != nil {
+		r.GuestAFKTimer.Stop()
+		r.GuestAFKTimer = nil
+	}
 	if r.AITurnTimer != nil {
 		r.AITurnTimer.Stop()
 		r.AITurnTimer = nil
+	}
+}
+
+func (r *Room) afkTimerFor(playerID string) *Timer {
+	switch playerID {
+	case r.HostPlayerID:
+		return &r.HostAFKTimer
+	case r.GuestPlayerID:
+		return &r.GuestAFKTimer
+	default:
+		return nil
+	}
+}
+
+func (r *Room) stopAFKTimer(playerID string) {
+	if slot := r.afkTimerFor(playerID); slot != nil && *slot != nil {
+		(*slot).Stop()
+		*slot = nil
 	}
 }
 

@@ -300,6 +300,19 @@ func (r *SessionRegistry) DetachConnection(token string) {
 	player.DisconnectedAt = &now
 }
 
+// DeleteSession removes a player's session from memory completely.
+func (r *SessionRegistry) DeleteSession(playerID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	player, ok := r.byID[playerID]
+	if !ok {
+		return
+	}
+	delete(r.byID, playerID)
+	delete(r.byToken, player.SessionToken)
+}
+
 // UpdateDisplayName updates the player's display name after validation.
 func (r *SessionRegistry) UpdateDisplayName(token string, newDisplayName string) error {
 	sanitizedName, err := SanitizeDisplayName(newDisplayName)

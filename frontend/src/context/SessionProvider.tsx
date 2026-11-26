@@ -65,6 +65,13 @@ export const SessionProvider: React.FC<SessionProviderProps> = ({
         sessionStore.clearSession()
         setIsRestored(false)
         setErrorMessage(null)
+      } else if (err.code === ErrorCode.SessionIdleTimeout) {
+        activeTokenRef.current = null
+        sessionStore.clearSession()
+        setPlayer(null)
+        setIsSessionConflict(false)
+        setIsRestored(false)
+        setErrorMessage(err.message || 'Signed out due to inactivity.')
       } else {
         setErrorMessage(err.message || 'An error occurred during communication with the server')
       }

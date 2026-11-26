@@ -93,6 +93,14 @@ func WithAITurnDelay(d time.Duration) Option {
 	}
 }
 
+// WithBattleAFKTimeout sets the battle AFK disconnect timeout started after a player's first auto-shot.
+// A duration <= 0 disables the battle AFK timer.
+func WithBattleAFKTimeout(d time.Duration) Option {
+	return func(m *LobbyManager) {
+		m.battleAFKTimeout = d
+	}
+}
+
 // LobbyManager coordinates public lobby state, room lifecycles, and broadcasts.
 type LobbyManager struct {
 	mu               sync.RWMutex
@@ -104,6 +112,7 @@ type LobbyManager struct {
 	maxRooms         int
 	maxAIRooms       int
 	disconnectGrace  time.Duration
+	battleAFKTimeout time.Duration
 	aiTurnDelay      time.Duration
 	rng              *mrand.Rand
 	store            store.Store
@@ -120,6 +129,7 @@ func NewLobbyManager(registry *SessionRegistry, opts ...Option) *LobbyManager {
 		maxRooms:         10,
 		maxAIRooms:       20,
 		disconnectGrace:  60 * time.Second,
+		battleAFKTimeout: battleAFKTimeout,
 		aiTurnDelay:      defaultAITurnDelay,
 	}
 	for _, opt := range opts {

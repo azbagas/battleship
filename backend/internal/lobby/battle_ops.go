@@ -205,6 +205,7 @@ func (m *LobbyManager) executeShotLocked(
 	}
 
 	if dispatch.isWon {
+		room.stopMatchTimers()
 		room.Phase = PhaseFinished
 		room.WinnerPlayerID = shooterID
 		room.EndReason = endReasonAllSunk
@@ -220,6 +221,22 @@ func (m *LobbyManager) executeShotLocked(
 			dispatch.totalRooms = m.activeRoomsCountLocked()
 		}
 	} else {
+		if shooterID != AIPlayerID {
+			if auto {
+				if m.battleAFKTimeout > 0 {
+					if slot := room.afkTimerFor(shooterID); slot != nil && *slot == nil {
+						roomID := room.ID
+						afkPlayerID := shooterID
+						*slot = m.clock.AfterFunc(m.battleAFKTimeout, func() {
+							m.expireBattleAFK(roomID, afkPlayerID)
+						})
+					}
+				}
+			} else {
+				room.stopAFKTimer(shooterID)
+			}
+		}
+
 		room.TurnPlayerID = opponentID
 		dispatch.nextTurnID = opponentID
 		dispatch.nextDeadline = m.scheduleTurnTimerLocked(room)
@@ -264,5 +281,119 @@ func (m *LobbyManager) dispatchShotOutcome(d shotDispatch) {
 	m.send(d.hostID, "room.state", d.hostView)
 	if d.guestID != "" {
 		m.send(d.guestID, "room.state", d.guestView)
+	}
+}
+
+type closeableSender interface {
+	SendAndClose(msgType string, payload any, reason string) error
+}
+
+// HandleIdleTimeout cleans up any room or match owned by a player who hit the session inactivity timeout.
+func (m *LobbyManager) HandleIdleTimeout(playerID string) {
+	m.mu.RLock()
+	var phase RoomPhase
+	inRoom := false
+	if p, ok := m.registry.GetByID(playerID); ok && p.CurrentRoomID != "" {
+		if room, exists := m.rooms[p.CurrentRoomID]; exists {
+			phase = room.Phase
+			inRoom = true
+		}
+	}
+	m.mu.RUnlock()
+
+	if !inRoom {
+		return
+	}
+
+	switch phase {
+	case PhaseWaiting:
+		_ = m.CancelRoom(playerID)
+	case PhaseReadyUp, PhasePlacement, PhaseBattle, PhaseFinished:
+		_ = m.LeaveRoom(playerID)
+	}
+}
+
+// expireBattleAFK disconnects a player who stayed AFK for battleAFKTimeout after their first auto-shot
+// and awards the win to their opponent.
+func (m *LobbyManager) expireBattleAFK(roomID, afkPlayerID string) {
+	m.mu.Lock()
+	room, ok := m.rooms[roomID]
+	if !ok || room.Phase != PhaseBattle {
+		m.mu.Unlock()
+		return
+	}
+
+	role, opponentID, belongs := room.roleAndOpponent(afkPlayerID)
+	if !belongs {
+		m.mu.Unlock()
+		return
+	}
+
+	opponentRole := "guest"
+	if role == "guest" {
+		opponentRole = "host"
+	}
+
+	room.stopAllTimers()
+	room.Phase = PhaseFinished
+	room.WinnerPlayerID = opponentID
+	room.EndReason = endReasonDisconnectTimeout
+	room.EndedAt = m.clock.Now()
+
+	totalShots := len(room.ShotLog)
+	durationSec := room.matchDurationSec(room.EndedAt)
+	m.recordGameLocked(room)
+
+	var (
+		oppView       RoomStateView
+		lobbyRoomView WaitingRoomView
+		notifyOpp     bool
+	)
+	if room.IsAI {
+		delete(m.rooms, roomID)
+	} else {
+		oppView = m.buildRoomStateViewLocked(room, opponentRole)
+		lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+		notifyOpp = true
+	}
+
+	_ = m.registry.ClearCurrentRoom(afkPlayerID)
+	m.registry.DeleteSession(afkPlayerID)
+
+	afkSender, hadSender := m.senders[afkPlayerID]
+	delete(m.senders, afkPlayerID)
+	delete(m.lobbySubscribers, afkPlayerID)
+
+	onlinePlayers := m.onlinePlayersCountLocked()
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	m.mu.Unlock()
+
+	slog.Info("game over via battle AFK timeout", "roomId", roomID, "winnerId", opponentID, "afkPlayerId", afkPlayerID, "totalShots", totalShots, "durationSec", durationSec)
+
+	idleErrPayload := map[string]string{
+		"code":    "SESSION_IDLE_TIMEOUT",
+		"message": "Signed out due to inactivity in battle.",
+	}
+	if afkSender != nil {
+		if closer, ok := afkSender.(closeableSender); ok {
+			_ = closer.SendAndClose("error", idleErrPayload, "battle afk timeout")
+		} else {
+			_ = afkSender.Send("error", idleErrPayload)
+		}
+	}
+
+	if notifyOpp {
+		m.send(opponentID, "game.over", GameOverPayload{
+			WinnerPlayerID: opponentID,
+			Reason:         endReasonDisconnectTimeout,
+			TotalShots:     totalShots,
+			DurationSec:    durationSec,
+		})
+		m.send(opponentID, "room.state", oppView)
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
+	}
+	if hadSender && len(subscribers) > 0 {
+		m.broadcastLobbyPresence(subscribers, totalRooms, onlinePlayers, afkPlayerID)
 	}
 }

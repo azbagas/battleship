@@ -249,5 +249,32 @@ describe('WebSocketClient', () => {
     await vi.advanceTimersByTimeAsync(15000)
     expect(MockWebSocket.instances.length).toBe(1)
   })
+
+  it('halts reconnection and suppresses Connection error on SESSION_IDLE_TIMEOUT', async () => {
+    const client = new WebSocketClient()
+    const errorListener = vi.fn()
+    const statusListener = vi.fn()
+    client.onError(errorListener)
+    client.onStatusChange(statusListener)
+
+    client.connect({ displayName: 'Admiral' })
+    await vi.runAllTimersAsync()
+
+    const mockWs = MockWebSocket.instances[0]
+    const errPayload: ErrorPayload = {
+      code: ErrorCode.SessionIdleTimeout,
+      message: 'Signed out due to inactivity.',
+    }
+    mockWs.receiveServerMessage('error', errPayload)
+    mockWs.onerror?.()
+    mockWs.close()
+
+    expect(client.getStatus()).toBe('disconnected')
+    expect(errorListener).toHaveBeenCalledWith(errPayload)
+    expect(statusListener).not.toHaveBeenCalledWith('error', expect.anything())
+
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(MockWebSocket.instances.length).toBe(1)
+  })
 })
 

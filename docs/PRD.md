@@ -28,11 +28,13 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 1. The player lands on the home screen, sees a short tagline, enters a display name (1–20 characters after trimming leading/trailing whitespace), and clicks **Play**.
 2. The display name is remembered locally for future visits, and the player is assigned an opaque session identity.
 3. If the player refreshes the page or reopens the site while in an active room or match (waiting room, ready-up, placement, battle, or game over), they are automatically restored to that room. If they are not in an active room or their session expired, they land on the home screen with their saved display name pre-filled.
+4. If a connected player sends no actions for 15 minutes in any state (lobby, waiting room, ready-up, placement, battle, or game over), the server signs them out, releases any active room or forfeits any active match, and returns them to the home screen with an inactivity notice and their saved display name pre-filled.
 
 **Done when:**
 - Display names of 1–20 trimmed characters are accepted (control characters stripped, rendered strictly as plain text) and remembered locally across visits.
 - Duplicate display names are allowed; the UI never relies on name uniqueness and always disambiguates by room or player role.
 - Opening or refreshing the site with an existing session automatically restores an active room or match, lands on the home screen with the saved display name when no active room exists, and rejects a second browser tab with the same active session so the first stays active.
+- Any connected player with no client activity for 15 minutes is automatically signed out across all states, returned to the home screen with an inactivity notice, and removed from any active room or match (releasing waiting/ready-up rooms or forfeiting in-progress matches).
 
 ### F-02 Live Public Lobby
 **What:** Real-time public lobby where players browse waiting games, host a new room, or join an open room.
@@ -86,7 +88,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **Done when:**
 - First turn is chosen randomly, turns strictly alternate (one shot per turn, no bonus shot on hit), and previously targeted cells are visually distinct and unselectable.
 - Every shot resolves as miss, hit, or sunk (revealing the sunk ship type and occupied cells) and is logged in a short recent-events feed.
-- Expiring the 30-second turn timer fires a random untargeted cell labeled as an automatic shot and advances the turn (no AFK forfeit on repeated timeouts).
+- Expiring the 30-second turn timer fires a random untargeted cell labeled as an automatic shot and advances the turn. After a player's first automatic shot, a 60-second battle AFK timer starts for that player; firing a manual shot clears it, while letting the 60 seconds expire without a manual shot disconnects and signs out the AFK player and awards the win to the opponent.
 - Both grids (own fleet with incoming shots; target grid with outgoing shots), active turn indicator, 30-second countdown, and remaining ships per side are clearly displayed.
 
 ### F-06 Disconnect Handling, Reconnection & Forfeit
@@ -138,7 +140,7 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 - Rankings, ELO, leaderboards, skill-based matchmaking, or player-facing match history/replay UI.
 - Alternate rule sets (salvo mode, shoot-again-on-hit, custom board sizes, custom fleets, ship-spacing rules).
 - Sound effects or background audio.
-- Name moderation/profanity filters and automatic AFK forfeit on repeated turn timeouts.
+- Name moderation/profanity filters.
 - Multi-instance horizontal scaling and native mobile apps.
 
 ## Open Questions

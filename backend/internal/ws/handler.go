@@ -81,12 +81,21 @@ func WithHandshakeRateLimit(rate, burst float64) HandlerOption {
 	}
 }
 
+// WithIdleTimeout configures the inactivity timeout after which a connected player with no
+// client messages is automatically signed out. A duration <= 0 disables idle sign-out.
+func WithIdleTimeout(d time.Duration) HandlerOption {
+	return func(h *Handler) {
+		h.idleTimeout = d
+	}
+}
+
 // Handler manages WebSocket upgrades, handshake, and message dispatch.
 type Handler struct {
 	registry         *lobby.SessionRegistry
 	lobby            *lobby.LobbyManager
 	pingInterval     time.Duration
 	pingTimeout      time.Duration
+	idleTimeout      time.Duration
 	originPatterns   []string
 	allowAllOrigins  bool
 	trustProxy       bool
@@ -107,6 +116,7 @@ func NewHandler(registry *lobby.SessionRegistry, lobbyMgr *lobby.LobbyManager, o
 		lobby:            lobbyMgr,
 		pingInterval:     15 * time.Second,
 		pingTimeout:      5 * time.Second,
+		idleTimeout:      15 * time.Minute,
 		originPatterns:   []string{"localhost:*", "127.0.0.1:*"},
 		allowAllOrigins:  false,
 		trustProxy:       false,
@@ -231,11 +241,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go h.heartbeatLoop(sessionCtx, conn, player.ID)
 	}
 
+	var idleTimedOut atomic.Bool
+
 	// Detach connection and clean up lobby state when this connection terminates.
 	defer func() {
 		slog.Info("websocket connection closed", "playerId", player.ID, "remoteAddr", r.RemoteAddr)
 		h.lobby.UnsubscribeFromLobby(player.ID)
 		h.lobby.UnregisterConnection(player.ID)
+		if idleTimedOut.Load() {
+			h.lobby.HandleIdleTimeout(player.ID)
+			h.registry.DeleteSession(player.ID)
+			return
+		}
 		h.lobby.HandleDisconnect(player.ID)
 		h.registry.DetachConnection(player.SessionToken)
 	}()
@@ -286,15 +303,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	limiter := NewRateLimiter(h.rateLimit, h.rateBurst)
 
-	// Message pump loop: read messages until disconnection.
+	var idleTimer *time.Timer
+	if h.idleTimeout > 0 {
+		idleTimer = time.AfterFunc(h.idleTimeout, func() {
+			if !idleTimedOut.CompareAndSwap(false, true) {
+				return
+			}
+			slog.Info("player signed out due to inactivity", "playerId", player.ID, "idleTimeout", h.idleTimeout)
+			_ = sender.SendAndClose(string(TypeError), ErrorPayload{
+				Code:    ErrCodeSessionIdleTimeout,
+				Message: "Signed out due to inactivity.",
+			}, "idle timeout")
+		})
+		defer idleTimer.Stop()
+	}
+
+	// Message pump loop: read messages until disconnection or inactivity timeout.
 	for {
 		typ, msgBytes, err := conn.Read(r.Context())
 		if err != nil {
-			// Normal closure, network drop, or read limit exceeded
+			// Normal closure, network drop, idle timeout, or read limit exceeded
 			break
 		}
 		if typ != websocket.MessageText {
 			continue
+		}
+		if idleTimer != nil {
+			idleTimer.Reset(h.idleTimeout)
 		}
 
 		if !limiter.Allow() {
