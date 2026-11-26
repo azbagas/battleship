@@ -509,6 +509,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       setIsReturningToRoom(false)
       if (
         err.code === ErrorCode.SessionAlreadyActive ||
+        err.code === ErrorCode.SessionNotResumable ||
         err.code === ErrorCode.InvalidHandshake ||
         err.code === ErrorCode.InvalidName
       ) {

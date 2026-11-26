@@ -49,15 +49,18 @@ sequenceDiagram
 
     Client->>Server: HTTP GET /ws (Upgrade)
     Server-->>Client: HTTP 101 Switching Protocols
-    Client->>Server: hello { name, sessionToken? }
+    Client->>Server: hello { name, sessionToken?, resumeOnly? }
     alt Valid Session Resumed
         Server-->>Client: hello.ok { playerId, sessionToken, displayName, restoredState }
         opt Has Active Room
             Server-->>Client: room.state { phase, opponentName, ... }
         end
-    else New / Reissued Session
+    else New / Reissued Session (resumeOnly omitted or false)
         Server-->>Client: hello.ok { playerId, sessionToken, displayName, restoredState: null }
         Server-->>Client: lobby.snapshot { rooms, totalRooms, maxRooms }
+    else No Active Room to Resume (resumeOnly: true)
+        Server-->>Client: error { code: "SESSION_NOT_RESUMABLE", message }
+        Server--xClient: Close Frame (1000 Normal Closure)
     else Session Already Active (Second Tab)
         Server-->>Client: error { code: "SESSION_ALREADY_ACTIVE", message }
         Server--xClient: Close Frame (1008 Policy Violation)
@@ -114,7 +117,8 @@ Must be the first frame sent after WebSocket upgrade completes.
   "type": "hello",
   "payload": {
     "name": "Commander Alpha",
-    "sessionToken": "d3b07384d113edec49eaa6238ad5ff00" // optional, omitted on first visit
+    "sessionToken": "d3b07384d113edec49eaa6238ad5ff00", // optional, omitted on first visit
+    "resumeOnly": true // optional, true on initial page load to resume only active rooms
   }
 }
 ```

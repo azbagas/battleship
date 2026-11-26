@@ -244,3 +244,52 @@ func TestSessionRegistry_MaxSessionsEviction(t *testing.T) {
 	}
 }
 
+func TestSessionRegistry_AttachExpiresIdleSessionAndGuardsActiveRoom(t *testing.T) {
+	reg := NewSessionRegistry(WithIdleSessionTTL(5*time.Minute), WithMaxSessions(0))
+
+	idle, err := reg.CreatePlayer("IdlePlayer")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	reg.DetachConnection(idle.SessionToken)
+
+	// Resume-only attach rejects roomless disconnected sessions without mutating DisconnectedAt
+	if _, err := reg.AttachActiveRoomConnection(idle.SessionToken); !errors.Is(err, ErrSessionNotResumable) {
+		t.Fatalf("expected ErrSessionNotResumable for roomless session, got %v", err)
+	}
+
+	// Expire the idle session past TTL and verify AttachConnection evicts it
+	past := time.Now().UTC().Add(-10 * time.Minute)
+	reg.mu.Lock()
+	reg.byID[idle.ID].DisconnectedAt = &past
+	reg.mu.Unlock()
+
+	if _, err := reg.AttachConnection(idle.SessionToken); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound for expired idle session, got %v", err)
+	}
+	if _, ok := reg.GetByToken(idle.SessionToken); ok {
+		t.Errorf("expected expired idle session to be evicted on attach")
+	}
+
+	// Active-room session remains resumable via AttachActiveRoomConnection even past idle TTL
+	inRoom, err := reg.CreatePlayer("InRoomPlayer")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := reg.SetCurrentRoom(inRoom.ID, "r_active"); err != nil {
+		t.Fatalf("unexpected error setting room: %v", err)
+	}
+	reg.DetachConnection(inRoom.SessionToken)
+	reg.mu.Lock()
+	reg.byID[inRoom.ID].DisconnectedAt = &past
+	reg.mu.Unlock()
+
+	resumed, err := reg.AttachActiveRoomConnection(inRoom.SessionToken)
+	if err != nil {
+		t.Fatalf("expected active-room session to resume, got %v", err)
+	}
+	if resumed.ID != inRoom.ID || resumed.ConnectionState != StateConnected {
+		t.Errorf("unexpected resumed player: %+v", resumed)
+	}
+}
+

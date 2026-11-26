@@ -213,5 +213,41 @@ describe('WebSocketClient', () => {
       sessionToken: 'tok_new',
     })
   })
+
+  it('sends resumeOnly flag and halts reconnection on SESSION_NOT_RESUMABLE', async () => {
+    const client = new WebSocketClient()
+    const errorListener = vi.fn()
+    client.onError(errorListener)
+
+    client.connect({ displayName: 'Admiral', sessionToken: 'tok_idle', resumeOnly: true })
+    await vi.runAllTimersAsync()
+
+    const mockWs = MockWebSocket.instances[0]
+    const sent = JSON.parse(mockWs.sentMessages[0])
+    expect(sent.payload).toEqual({
+      name: 'Admiral',
+      sessionToken: 'tok_idle',
+      resumeOnly: true,
+    })
+
+    const statusListener = vi.fn()
+    client.onStatusChange(statusListener)
+
+    const errPayload: ErrorPayload = {
+      code: ErrorCode.SessionNotResumable,
+      message: 'No active room session to resume',
+    }
+    mockWs.receiveServerMessage('error', errPayload)
+    mockWs.onerror?.()
+    mockWs.close()
+
+    expect(client.getStatus()).toBe('disconnected')
+    expect(client.isConflict()).toBe(false)
+    expect(errorListener).toHaveBeenCalledWith(errPayload)
+    expect(statusListener).not.toHaveBeenCalledWith('error', expect.anything())
+
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(MockWebSocket.instances.length).toBe(1)
+  })
 })
 

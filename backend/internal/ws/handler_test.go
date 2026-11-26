@@ -247,6 +247,88 @@ func TestHandshake_UnknownTokenCreatesNewSession(t *testing.T) {
 	}
 }
 
+func TestHandshake_ResumeOnlyDeclinesRoomlessAndRestoresActiveRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, reg, _ := setupTestServer(t)
+
+	// 1. Connect, then disconnect while roomless (in lobby)
+	conn1, ok1, _ := connectAndHandshake(t, ctx, server.URL, "Uhura", "")
+	_ = conn1.Close(websocket.StatusNormalClosure, "tab closed")
+	time.Sleep(50 * time.Millisecond)
+
+	// 2. Resume-only handshake for roomless session returns SESSION_NOT_RESUMABLE and does not create a new player
+	countBefore := reg.Count()
+	conn2 := dialWS(t, ctx, server.URL)
+	defer func() {
+		_ = conn2.Close(websocket.StatusNormalClosure, "done")
+	}()
+	data2, _ := json.Marshal(OutboundMessage{
+		Type: TypeHello,
+		Payload: HelloPayload{
+			Name:         "Uhura",
+			SessionToken: ok1.SessionToken,
+			ResumeOnly:   true,
+		},
+	})
+	if err := conn2.Write(ctx, websocket.MessageText, data2); err != nil {
+		t.Fatalf("failed to write resumeOnly hello: %v", err)
+	}
+
+	msgType2, payloadBytes2 := readEnvelope(t, ctx, conn2)
+	if msgType2 != TypeError {
+		t.Fatalf("expected %s, got %s (payload: %s)", TypeError, msgType2, string(payloadBytes2))
+	}
+	var errPayload ErrorPayload
+	_ = json.Unmarshal(payloadBytes2, &errPayload)
+	if errPayload.Code != ErrCodeSessionNotResumable {
+		t.Errorf("expected %s, got %s", ErrCodeSessionNotResumable, errPayload.Code)
+	}
+	if reg.Count() != countBefore {
+		t.Errorf("expected no new session created on declined resumeOnly, count %d -> %d", countBefore, reg.Count())
+	}
+
+	// 3. Reconnect normally, create a room, then disconnect
+	conn3, ok3, _ := connectAndHandshake(t, ctx, server.URL, "Uhura", ok1.SessionToken)
+	createData, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
+	if err := conn3.Write(ctx, websocket.MessageText, createData); err != nil {
+		t.Fatalf("failed to send lobby.create: %v", err)
+	}
+	roomType, _ := readNonPresenceEnvelope(t, ctx, conn3)
+	if roomType != TypeRoomState {
+		t.Fatalf("expected %s after lobby.create, got %s", TypeRoomState, roomType)
+	}
+	_ = conn3.Close(websocket.StatusNormalClosure, "refresh mid-room")
+	time.Sleep(50 * time.Millisecond)
+
+	// 4. Resume-only handshake succeeds and restores the active waiting room
+	conn4 := dialWS(t, ctx, server.URL)
+	defer func() {
+		_ = conn4.Close(websocket.StatusNormalClosure, "done")
+	}()
+	data4, _ := json.Marshal(OutboundMessage{
+		Type: TypeHello,
+		Payload: HelloPayload{
+			Name:         "Uhura",
+			SessionToken: ok3.SessionToken,
+			ResumeOnly:   true,
+		},
+	})
+	if err := conn4.Write(ctx, websocket.MessageText, data4); err != nil {
+		t.Fatalf("failed to write resumeOnly hello: %v", err)
+	}
+	msgType4, payloadBytes4 := readEnvelope(t, ctx, conn4)
+	if msgType4 != TypeHelloOK {
+		t.Fatalf("expected %s for active room resume, got %s (payload: %s)", TypeHelloOK, msgType4, string(payloadBytes4))
+	}
+	var ok4 HelloOKPayload
+	_ = json.Unmarshal(payloadBytes4, &ok4)
+	if ok4.PlayerID != ok3.PlayerID || ok4.RestoredState == nil {
+		t.Errorf("expected restored active room for %s, got %+v", ok3.PlayerID, ok4)
+	}
+}
+
 func TestHandshake_InvalidNameRejected(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -133,7 +133,7 @@ describe('App & Session Lifecycle', () => {
     expect(saved.sessionToken).toBe('token-yi-secret')
   })
 
-  it('automatically restores session from localStorage across page refresh into Lobby', async () => {
+  it('returns to HomeScreen with saved display name when stored session has no active room', async () => {
     sessionStore.saveSession('saved-token-999', 'Commander Spock')
 
     render(<App />)
@@ -151,32 +151,21 @@ describe('App & Session Lifecycle', () => {
     expect(helloSent.type).toBe('hello')
     expect(helloSent.payload.name).toBe('Commander Spock')
     expect(helloSent.payload.sessionToken).toBe('saved-token-999')
+    expect(helloSent.payload.resumeOnly).toBe(true)
 
-    // Server restores into lobby with 1 existing waiting room
-    const waitingRoom: WaitingRoomView = {
-      id: 'r_existing',
-      hostName: 'Captain Kirk',
-      createdAt: new Date().toISOString(),
-    }
-
-    ws.receive('hello.ok', {
-      playerId: 'spock-id-77',
-      sessionToken: 'saved-token-999',
-      displayName: 'Commander Spock',
-      restoredState: null,
+    // Server declines resume-only handshake because player is not in an active room
+    ws.receive('error', {
+      code: ErrorCode.SessionNotResumable,
+      message: 'No active room session to resume',
     })
-    ws.receive('lobby.snapshot', {
-      rooms: [waitingRoom],
-      totalRooms: 1,
-      maxRooms: 10,
-    })
+    ws.close()
 
     await waitFor(() => {
-      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
-      expect(screen.getByText('Commander Spock')).toBeInTheDocument()
-      expect(screen.getByText('Captain Kirk')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Join' })).toBeInTheDocument()
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Commander Spock')
     })
+    expect(sessionStore.loadSession().sessionToken).toBeNull()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('handles SESSION_ALREADY_ACTIVE by displaying warning and allowing fresh session', async () => {

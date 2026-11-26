@@ -60,6 +60,11 @@ export const SessionProvider: React.FC<SessionProviderProps> = ({
         activeTokenRef.current = null
         setIsSessionConflict(true)
         setErrorMessage('This session is active in another tab. Please close that tab or start a fresh session.')
+      } else if (err.code === ErrorCode.SessionNotResumable) {
+        activeTokenRef.current = null
+        sessionStore.clearSession()
+        setIsRestored(false)
+        setErrorMessage(null)
       } else {
         setErrorMessage(err.message || 'An error occurred during communication with the server')
       }
@@ -72,7 +77,7 @@ export const SessionProvider: React.FC<SessionProviderProps> = ({
     }
   }, [client])
 
-  // Automatic state restoration on initial mount
+  // Automatic state restoration on initial mount (active rooms/matches only)
   useEffect(() => {
     const stored = sessionStore.loadSession()
     if (stored.sessionToken && stored.displayName) {
@@ -81,6 +86,7 @@ export const SessionProvider: React.FC<SessionProviderProps> = ({
       client.connect({
         displayName: stored.displayName,
         sessionToken: stored.sessionToken,
+        resumeOnly: true,
       })
     }
   }, [client])

@@ -59,9 +59,12 @@ type OutboundMessage struct {
 }
 
 // HelloPayload contains the client's handshake parameters.
+// When ResumeOnly is true, the server only resumes a session that has an active room
+// and rejects roomless or unknown tokens with SESSION_NOT_RESUMABLE instead of creating a new session.
 type HelloPayload struct {
 	Name         string `json:"name"`
 	SessionToken string `json:"sessionToken,omitempty"`
+	ResumeOnly   bool   `json:"resumeOnly,omitempty"`
 }
 
 // HelloOKPayload is sent to the client upon a successful handshake.
@@ -136,6 +139,7 @@ const (
 	ErrCodeInvalidHandshake     = "INVALID_HANDSHAKE"
 	ErrCodeInvalidName          = "INVALID_NAME"
 	ErrCodeSessionAlreadyActive = "SESSION_ALREADY_ACTIVE"
+	ErrCodeSessionNotResumable  = "SESSION_NOT_RESUMABLE"
 	ErrCodeBadRequest           = "BAD_REQUEST"
 	ErrCodeRoomCapReached       = "ROOM_CAP_REACHED"
 	ErrCodeAIRoomCapReached     = "AI_ROOM_CAP_REACHED"

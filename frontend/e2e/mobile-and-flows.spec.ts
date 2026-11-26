@@ -47,8 +47,11 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await assertNoHorizontalOverflow(mobilePage, 'Mobile Lobby Screen')
     await maybeScreenshot(desktopPage, '02-desktop-lobby.png')
 
-    // 2. Refresh browser on Mobile to verify localStorage session restoration
+    // 2. Refresh browser on Mobile while in lobby: returns to HomeScreen with saved display name
     await mobilePage.reload()
+    await expect(mobilePage.getByTestId('home-card')).toBeVisible()
+    await expect(mobilePage.getByLabel('Display Name')).toHaveValue('MobileGuest')
+    await mobilePage.getByRole('button', { name: 'Play Battleship' }).click()
     await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await expect(mobilePage.getByText('MobileGuest')).toBeVisible()
 

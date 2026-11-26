@@ -41,6 +41,7 @@ Next up: none
 - 2026-11-25: Removed the "Global Sector Capacity" panel from `LobbyScreen` and moved the `{totalRooms} / {maxRooms}` capacity indicator beside the `Game Rooms` heading with an accessible `?` tooltip (`x room(s) of 10 maximum rooms currently active`), keeping the standalone cap-reached alert when full.
 - 2026-11-25: Added cross-tab `storage` listener in `SessionProvider` on `battleship.sessionToken` so clicking **Start Fresh Session** (or starting a new session) in another tab automatically disconnects the first tab and returns it to `HomeScreen` with a sign-out notice without clobbering the other tab's `localStorage` token.
 - 2026-11-26: Updated `LobbyProvider` to ignore session-handshake errors (`SESSION_ALREADY_ACTIVE`, `INVALID_HANDSHAKE`, `INVALID_NAME`) and clear `lobbyError` on `hello.ok` so starting a fresh session after a tab conflict enters the lobby without a stale error alert.
+- 2026-11-26: Updated F-01 session restore (`session.go`, `ws/protocol.go`, `ws/handler.go`, `wsClient.ts`, `SessionProvider.tsx`, `LobbyProvider.tsx`): `AttachConnection` now enforces `idleSessionTTL` for disconnected roomless sessions, and `hello` accepts `resumeOnly: true` on initial page mount so only active rooms/matches auto-restore while roomless or expired sessions receive `SESSION_NOT_RESUMABLE`, clear the stale token, and land on `HomeScreen` with the saved display name pre-filled.
 
 ## Archive
 <!-- Move finished version groups here as one-line summaries, e.g. "v1 shipped: F-01 to F-03." -->

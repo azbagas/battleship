@@ -48,6 +48,7 @@ export interface OutboundMessage<T = unknown> {
 export interface HelloPayload {
   name: string
   sessionToken?: string
+  resumeOnly?: boolean
 }
 
 export interface HelloOKPayload {
@@ -252,6 +253,7 @@ export const ErrorCode = {
   InvalidHandshake: 'INVALID_HANDSHAKE',
   InvalidName: 'INVALID_NAME',
   SessionAlreadyActive: 'SESSION_ALREADY_ACTIVE',
+  SessionNotResumable: 'SESSION_NOT_RESUMABLE',
   BadRequest: 'BAD_REQUEST',
   RoomCapReached: 'ROOM_CAP_REACHED',
   AIRoomCapReached: 'AI_ROOM_CAP_REACHED',

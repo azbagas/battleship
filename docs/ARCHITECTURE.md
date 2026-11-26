@@ -94,7 +94,7 @@ Written once per finished game (no personal data beyond self-chosen display name
 ### WebSocket Protocol Summary
 All messages are JSON envelopes of the form `{ "type": string, "payload": object }` (full wire specification documented in `docs/PROTOCOL.md` during implementation):
 - **Client → Server:**
-  - `hello` (`name`, optional `sessionToken`)
+  - `hello` (`name`, optional `sessionToken`, optional `resumeOnly`)
   - `lobby.create`, `lobby.createAI`, `lobby.cancel`, `lobby.join` (`roomId`)
   - `placement.submit` (`ships`), `placement.ready`
   - `room.ready`, `room.unready`, `room.leave`, `room.return`
@@ -114,7 +114,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
   - `error` (`code`, `message`)
 
 ## Data Flow
-1. **Session Handshake:** Client opens a WebSocket connection and sends `hello` with `name` and any stored `sessionToken`. Server validates/sanitizes the name, either resumes the existing `Player` session or creates a new cryptographically random `sessionToken` and `playerId`, and replies with `hello.ok` containing the player's restored room/game view (or places them in the lobby with `lobby.snapshot`).
+1. **Session Handshake:** Client opens a WebSocket connection and sends `hello` with `name`, any stored `sessionToken`, and `resumeOnly: true` on initial page mount. Server validates/sanitizes the name and rejects expired idle sessions in `AttachConnection`. When `resumeOnly` is true, the server only resumes sessions with an active room (`CurrentRoomID != ""`) and otherwise returns `SESSION_NOT_RESUMABLE` so the client clears the stale token and lands on the home screen with the saved display name pre-filled. On explicit login (or live reconnect), the server resumes or creates a new cryptographically random `sessionToken` and `playerId`, replying with `hello.ok` and either `room.state` or `lobby.snapshot`.
 2. **Lobby & Ready-Up:** When a player sends `lobby.create` (and total rooms < 10), the server allocates a `waiting` room and broadcasts `lobby.update` (`upsert`) to lobby clients. When a guest sends `lobby.join`, the lobby manager atomically transitions the room to `ready-up`, broadcasts `lobby.update` (`upsert` with `guestName` and `phase: "ready-up"`) so the room stays visible as disabled in the public lobby across all active phases (`ready-up`, `placement`, `battle`, `finished`) until deleted, and sends `room.state` to both players. Once both send `room.ready`, the room transitions to `placement` and starts the 60s placement timer.
 3. **Fleet Placement:** Each player sends `placement.submit` / `placement.ready` with their 5 ship coordinates. The room calls `game.ValidateFleet`; if valid, the fleet is locked and the opponent receives `placement.opponentReady`. If the 60s timer fires first, the room invokes `game.AutoPlaceRemaining` for any unconfirmed player. Once both fleets are locked, the server randomly picks the starting player, transitions to `battle`, sends `battle.start` and `battle.turn`, and starts the 30s turn timer.
 4. **Battle Loop:** On their turn, the active player sends `battle.fire` (`cell`). The room verifies turn ownership and phase, invokes `game.FireShot`, and broadcasts `battle.shotResult` (miss, hit, or sunk with ship type and cells) to both players. If the 30s turn timer expires, the room calls `game.FireRandomShot` (`auto: true`). If all 5 ships of a fleet are sunk, the room transitions to `finished`, emits `game.over`, and writes the match record to SQLite via `store`.

@@ -27,12 +27,12 @@ Casual players on desktop or mobile browsers who want a quick game against anoth
 **User flow:**
 1. The player lands on the home screen, sees a short tagline, enters a display name (1–20 characters after trimming leading/trailing whitespace), and clicks **Play**.
 2. The display name is remembered locally for future visits, and the player is assigned an opaque session identity.
-3. If the player refreshes the page or briefly loses connection, they are automatically restored to their active state (lobby, waiting room, ready-up, placement, or battle).
+3. If the player refreshes the page or reopens the site while in an active room or match (waiting room, ready-up, placement, battle, or game over), they are automatically restored to that room. If they are not in an active room or their session expired, they land on the home screen with their saved display name pre-filled.
 
 **Done when:**
 - Display names of 1–20 trimmed characters are accepted (control characters stripped, rendered strictly as plain text) and remembered locally across visits.
 - Duplicate display names are allowed; the UI never relies on name uniqueness and always disambiguates by room or player role.
-- Reconnecting with an existing session restores the player's current state, while opening a second browser tab with the same session is rejected so the first stays active.
+- Opening or refreshing the site with an existing session automatically restores an active room or match, lands on the home screen with the saved display name when no active room exists, and rejects a second browser tab with the same active session so the first stays active.
 
 ### F-02 Live Public Lobby
 **What:** Real-time public lobby where players browse waiting games, host a new room, or join an open room.

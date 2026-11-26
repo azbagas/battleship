@@ -446,6 +446,11 @@ func rejectHandshake(conn *websocket.Conn, sender *wsSender, code, msg, closeRea
 	_ = conn.Close(websocket.StatusPolicyViolation, closeReason)
 }
 
+func declineResumeHandshake(conn *websocket.Conn, sender *wsSender) {
+	_ = sendError(sender, ErrCodeSessionNotResumable, "No active room session to resume")
+	_ = conn.Close(websocket.StatusNormalClosure, "session not resumable")
+}
+
 func (h *Handler) createHandshakePlayer(conn *websocket.Conn, sender *wsSender, name, remoteAddr, sessionKind string) (*lobby.Player, error) {
 	newPlayer, createErr := h.registry.CreatePlayer(name)
 	if createErr != nil {
@@ -488,17 +493,40 @@ func (h *Handler) handleHandshake(ctx context.Context, conn *websocket.Conn, sen
 	}
 
 	if payload.SessionToken == "" {
+		if payload.ResumeOnly {
+			slog.Info("resume-only handshake declined: missing token", "remoteAddr", remoteAddr)
+			declineResumeHandshake(conn, sender)
+			return nil, lobby.ErrSessionNotResumable
+		}
 		return h.createHandshakePlayer(conn, sender, payload.Name, remoteAddr, "new")
 	}
 
-	attached, attachErr := h.registry.AttachConnection(payload.SessionToken)
+	var (
+		attached  *lobby.Player
+		attachErr error
+	)
+	if payload.ResumeOnly {
+		attached, attachErr = h.registry.AttachActiveRoomConnection(payload.SessionToken)
+	} else {
+		attached, attachErr = h.registry.AttachConnection(payload.SessionToken)
+	}
 	switch {
 	case errors.Is(attachErr, lobby.ErrSessionAlreadyActive):
 		slog.Warn("handshake rejected: session already active", "displayName", payload.Name, "remoteAddr", remoteAddr)
 		rejectHandshake(conn, sender, ErrCodeSessionAlreadyActive, "Session is already active in another connection", "session already active")
 		return nil, lobby.ErrSessionAlreadyActive
 
+	case errors.Is(attachErr, lobby.ErrSessionNotResumable):
+		slog.Info("resume-only handshake declined: no active room", "displayName", payload.Name, "remoteAddr", remoteAddr)
+		declineResumeHandshake(conn, sender)
+		return nil, lobby.ErrSessionNotResumable
+
 	case errors.Is(attachErr, lobby.ErrSessionNotFound):
+		if payload.ResumeOnly {
+			slog.Info("resume-only handshake declined: session not found", "displayName", payload.Name, "remoteAddr", remoteAddr)
+			declineResumeHandshake(conn, sender)
+			return nil, lobby.ErrSessionNotResumable
+		}
 		return h.createHandshakePlayer(conn, sender, payload.Name, remoteAddr, "new (reissued)")
 
 	case attachErr != nil:
