@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import App from './App'
-import { sessionStore } from './services/storage'
+import { KEY_SESSION_TOKEN, sessionStore } from './services/storage'
 import { ErrorCode, RoomStatePayload, WaitingRoomView } from './types/protocol'
 
 class MockWebSocket {
@@ -208,6 +208,136 @@ describe('App & Session Lifecycle', () => {
 
     expect(sessionStore.loadSession().sessionToken).toBeNull()
     expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Captain Kirk')
+
+    // Start a fresh session and enter the lobby: no stale conflict alert should appear
+    fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(2)
+    })
+
+    const freshWs = MockWebSocket.instances[1]
+    await waitFor(() => {
+      expect(freshWs.sentMessages.length).toBe(1)
+    })
+
+    freshWs.receive('hello.ok', {
+      playerId: 'kirk-fresh-id',
+      sessionToken: 'fresh-token-123',
+      displayName: 'Captain Kirk',
+      restoredState: null,
+    })
+    freshWs.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+    expect(
+      screen.queryByText(/Session is already active in another connection/i),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('automatically logs out an active tab when another tab clears the session token', async () => {
+    sessionStore.saveSession('token-tab-1', 'Admiral Yi')
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
+
+    ws.receive('hello.ok', {
+      playerId: 'p_tab1',
+      sessionToken: 'token-tab-1',
+      displayName: 'Admiral Yi',
+      restoredState: null,
+    })
+    ws.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+
+    // Simulate Tab 2 clicking "Start Fresh Session" (removes sessionToken from localStorage)
+    act(() => {
+      localStorage.removeItem(KEY_SESSION_TOKEN)
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: KEY_SESSION_TOKEN,
+          oldValue: 'token-tab-1',
+          newValue: null,
+        }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(
+        screen.getByText(/Signed out because a new session was started in another tab/i),
+      ).toBeInTheDocument()
+    })
+    expect(ws.readyState).toBe(MockWebSocket.CLOSED)
+  })
+
+  it('automatically logs out an active tab when another tab replaces the session token without clearing the new token', async () => {
+    sessionStore.saveSession('token-tab-1', 'Admiral Yi')
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
+
+    ws.receive('hello.ok', {
+      playerId: 'p_tab1',
+      sessionToken: 'token-tab-1',
+      displayName: 'Admiral Yi',
+      restoredState: null,
+    })
+    ws.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+
+    // Simulate Tab 2 saving a new session token
+    act(() => {
+      localStorage.setItem(KEY_SESSION_TOKEN, 'token-tab-2')
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: KEY_SESSION_TOKEN,
+          oldValue: 'token-tab-1',
+          newValue: 'token-tab-2',
+        }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(
+        screen.getByText(/Signed out because a new session was started in another tab/i),
+      ).toBeInTheDocument()
+    })
+    expect(ws.readyState).toBe(MockWebSocket.CLOSED)
+    expect(sessionStore.loadSession().sessionToken).toBe('token-tab-2')
   })
 
   it('allows host to create a room, see the Host Waiting Room UI, and cancel it', async () => {

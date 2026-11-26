@@ -251,6 +251,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   // Wire WebSocket message listeners
   useEffect(() => {
     const unsubHelloOK = client.onHelloOK((payload: HelloOKPayload) => {
+      setLobbyError(null)
       if (payload.restoredState && typeof payload.restoredState === 'object') {
         const state = payload.restoredState as Partial<RoomStatePayload>
         if (state.roomId && state.phase) {
@@ -506,6 +507,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       setIsTogglingReady(false)
       setIsLeavingRoom(false)
       setIsReturningToRoom(false)
+      if (
+        err.code === ErrorCode.SessionAlreadyActive ||
+        err.code === ErrorCode.InvalidHandshake ||
+        err.code === ErrorCode.InvalidName
+      ) {
+        return
+      }
       if (err.code === ErrorCode.OpponentNotPresent) {
         setRematchStatus('cancelled')
         setRematchCancelReason((prev) => prev || 'left')

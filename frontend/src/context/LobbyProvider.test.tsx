@@ -300,6 +300,44 @@ describe('LobbyProvider', () => {
     expect(result.current.lobbyError).toBeNull()
   })
 
+  it('ignores session-handshake errors and clears lobbyError on hello.ok', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    act(() => {
+      for (const handler of errorHandlers) {
+        handler({
+          code: ErrorCode.SessionAlreadyActive,
+          message: 'Session is already active in another connection',
+        })
+      }
+    })
+
+    expect(result.current.lobbyError).toBeNull()
+
+    act(() => {
+      for (const handler of errorHandlers) {
+        handler({
+          code: ErrorCode.RoomNotAvailable,
+          message: 'game is no longer available',
+        })
+      }
+    })
+    expect(result.current.lobbyError).not.toBeNull()
+
+    act(() => {
+      for (const handler of helloOKHandlers) {
+        handler({
+          playerId: 'p1',
+          sessionToken: 'tok-fresh',
+          displayName: 'Admiral Nimitz',
+          restoredState: null,
+        })
+      }
+    })
+
+    expect(result.current.lobbyError).toBeNull()
+  })
+
   it('updates readyState on room.readyState message and handles toggleReady', () => {
     const { result } = renderHook(() => useLobby(), { wrapper })
     const roomStateHandler = messageHandlers.get('room.state')
