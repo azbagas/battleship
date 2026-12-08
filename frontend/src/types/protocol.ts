@@ -4,6 +4,7 @@ export type MessageType =
   | 'hello.ok'
   | 'error'
   | 'lobby.create'
+  | 'lobby.createAI'
   | 'lobby.cancel'
   | 'lobby.join'
   | 'lobby.snapshot'
@@ -12,6 +13,9 @@ export type MessageType =
   | 'room.ready'
   | 'room.unready'
   | 'room.leave'
+  | 'room.return'
+  | 'room.returnRequested'
+  | 'room.returnCancelled'
   | 'game.leave'
   | 'room.readyState'
   | 'placement.submit'
@@ -44,6 +48,7 @@ export interface OutboundMessage<T = unknown> {
 export interface HelloPayload {
   name: string
   sessionToken?: string
+  resumeOnly?: boolean
 }
 
 export interface HelloOKPayload {
@@ -61,6 +66,8 @@ export interface ErrorPayload {
 export interface WaitingRoomView {
   id: string
   hostName: string
+  guestName?: string
+  phase?: RoomPhase
   createdAt: string
 }
 
@@ -68,14 +75,16 @@ export interface LobbySnapshotPayload {
   rooms: WaitingRoomView[]
   totalRooms: number
   maxRooms: number
+  onlinePlayers?: number
 }
 
 export interface LobbyUpdatePayload {
-  action: 'upsert' | 'remove'
+  action: 'upsert' | 'remove' | 'presence'
   room?: WaitingRoomView
   roomId?: string
   totalRooms: number
   maxRooms: number
+  onlinePlayers?: number
 }
 
 export interface LobbyJoinPayload {
@@ -176,6 +185,7 @@ export interface GameOverPayload {
   winnerPlayerId: string
   reason: 'all_sunk' | 'forfeit' | 'disconnect_timeout' | 'abandoned' | string
   totalShots: number
+  durationSec?: number
 }
 
 export interface OpponentDisconnectedPayload {
@@ -192,8 +202,17 @@ export interface RematchCancelledPayload {
   reason: 'declined' | 'left' | 'disconnected' | string
 }
 
+export interface RoomReturnRequestedPayload {
+  by: string
+}
+
+export interface RoomReturnCancelledPayload {
+  reason: 'left' | 'disconnected' | string
+}
+
 export interface RoomStatePayload {
   roomId: string
+  isAi?: boolean
   phase: RoomPhase
   role: 'host' | 'guest'
   opponentName?: string
@@ -201,6 +220,8 @@ export interface RoomStatePayload {
   guest?: RoomPlayerView
   hostReady?: boolean
   guestReady?: boolean
+  hostWaiting?: boolean
+  guestWaiting?: boolean
   createdAt: string
   placementDeadline?: string
   fleetConfirmed?: boolean
@@ -211,25 +232,32 @@ export interface RoomStatePayload {
   battleView?: PlayerBattleView
   winnerPlayerId?: string
   endReason?: string
+  durationSec?: number
   shotLog?: ShotRecordPayload[]
   opponentDisconnected?: boolean
   opponentGraceDeadline?: string
   rematchOfferedBy?: string
   rematchCancelReason?: string
+  returnToRoomRequestedBy?: string
 }
 
 export interface RoomReadyStatePayload {
   roomId: string
   hostReady: boolean
   guestReady: boolean
+  hostWaiting?: boolean
+  guestWaiting?: boolean
 }
 
 export const ErrorCode = {
   InvalidHandshake: 'INVALID_HANDSHAKE',
   InvalidName: 'INVALID_NAME',
   SessionAlreadyActive: 'SESSION_ALREADY_ACTIVE',
+  SessionNotResumable: 'SESSION_NOT_RESUMABLE',
+  SessionIdleTimeout: 'SESSION_IDLE_TIMEOUT',
   BadRequest: 'BAD_REQUEST',
   RoomCapReached: 'ROOM_CAP_REACHED',
+  AIRoomCapReached: 'AI_ROOM_CAP_REACHED',
   AlreadyInRoom: 'ALREADY_IN_ROOM',
   RoomNotFound: 'ROOM_NOT_FOUND',
   RoomNotAvailable: 'ROOM_NOT_AVAILABLE',
@@ -247,6 +275,7 @@ export const ErrorCode = {
   InvalidCoordinate: 'INVALID_COORDINATE',
   GameOver: 'GAME_OVER',
   RematchNotAllowed: 'REMATCH_NOT_ALLOWED',
+  ReturnToRoomNotAllowed: 'RETURN_TO_ROOM_NOT_ALLOWED',
   OpponentNotPresent: 'OPPONENT_NOT_PRESENT',
   NotInFinished: 'NOT_IN_FINISHED',
   RateLimitExceeded: 'RATE_LIMIT_EXCEEDED',

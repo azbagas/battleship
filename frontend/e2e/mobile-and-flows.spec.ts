@@ -30,26 +30,29 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await desktopPage.goto('/')
     await mobilePage.goto('/')
 
-    await expect(desktopPage.getByLabel('Callsign / Display Name')).toBeVisible()
-    await expect(mobilePage.getByLabel('Callsign / Display Name')).toBeVisible()
+    await expect(desktopPage.getByLabel('Display Name')).toBeVisible()
+    await expect(mobilePage.getByLabel('Display Name')).toBeVisible()
     await assertNoHorizontalOverflow(mobilePage, 'Mobile Home Screen')
     await maybeScreenshot(mobilePage, '01-mobile-home.png')
 
     // Login on both viewports
-    await desktopPage.getByLabel('Callsign / Display Name').fill('DesktopHost')
+    await desktopPage.getByLabel('Display Name').fill('DesktopHost')
     await desktopPage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    await mobilePage.getByLabel('Callsign / Display Name').fill('MobileGuest')
+    await mobilePage.getByLabel('Display Name').fill('MobileGuest')
     await mobilePage.getByRole('button', { name: 'Play Battleship' }).click()
 
-    await expect(desktopPage.getByText('Public Battle Lobby')).toBeVisible()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(desktopPage.getByTestId('lobby-card')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await assertNoHorizontalOverflow(mobilePage, 'Mobile Lobby Screen')
     await maybeScreenshot(desktopPage, '02-desktop-lobby.png')
 
-    // 2. Refresh browser on Mobile to verify localStorage session restoration
+    // 2. Refresh browser on Mobile while in lobby: returns to HomeScreen with saved display name
     await mobilePage.reload()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('home-card')).toBeVisible()
+    await expect(mobilePage.getByLabel('Display Name')).toHaveValue('MobileGuest')
+    await mobilePage.getByRole('button', { name: 'Play Battleship' }).click()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await expect(mobilePage.getByText('MobileGuest')).toBeVisible()
 
     // 3. Host creates room & cancels room
@@ -58,7 +61,7 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await maybeScreenshot(desktopPage, '03-desktop-waiting-room.png')
 
     await desktopPage.getByRole('button', { name: /Cancel Game & Return to Lobby/i }).click()
-    await expect(desktopPage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(desktopPage.getByTestId('lobby-card')).toBeVisible()
 
     // 4. Host creates room again; Mobile guest sees it live and joins
     await desktopPage.getByRole('button', { name: 'Create Game' }).click()
@@ -84,7 +87,7 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     // Guest leaves Ready-Up -> Host returns to Waiting Room, Guest returns to Lobby
     await mobilePage.getByRole('button', { name: 'Leave Room' }).click()
     await expect(desktopPage.getByText('Waiting for an opponent')).toBeVisible()
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
 
     // Guest re-joins and both ready up
     await mobilePage.getByRole('button', { name: 'Join' }).first().click()
@@ -137,12 +140,75 @@ test('desktop (1280x800) and mobile (360x640) user flows walkthrough', async ({ 
     await mobilePage.getByRole('button', { name: /Confirm Forfeit/i }).click()
 
     // Mobile returns to Lobby; Desktop sees Victory via Enemy Forfeited on GameOverScreen
-    await expect(mobilePage.getByText('Public Battle Lobby')).toBeVisible()
+    await expect(mobilePage.getByTestId('lobby-card')).toBeVisible()
     await expect(desktopPage.getByRole('heading', { name: 'VICTORY ACHIEVED' })).toBeVisible()
     await expect(desktopPage.getByText('Enemy Forfeited')).toBeVisible()
     await maybeScreenshot(desktopPage, '11-desktop-gameover.png')
   } finally {
     await desktopContext.close()
     await mobileContext.close()
+  }
+})
+
+test('observer sees joined PvP rooms as disabled across phases until closed', async ({
+  browser,
+}) => {
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const guestContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const observerContext = await browser.newContext({ viewport: { width: 360, height: 640 } })
+
+  const hostPage = await hostContext.newPage()
+  const guestPage = await guestContext.newPage()
+  const observerPage = await observerContext.newPage()
+
+  try {
+    for (const [page, name] of [
+      [hostPage, 'HostObsTest'],
+      [guestPage, 'GuestObsTest'],
+      [observerPage, 'ObserverMobile'],
+    ] as const) {
+      await page.goto('/')
+      await page.getByLabel('Display Name').fill(name)
+      await page.getByRole('button', { name: 'Play Battleship' }).click()
+      await expect(page.getByTestId('lobby-card')).toBeVisible()
+    }
+
+    // 1. Host creates room -> Observer sees OPEN room
+    await hostPage.getByRole('button', { name: 'Create Game' }).click()
+    const observerRoom = observerPage.locator('[data-testid^="room-item-"]', {
+      hasText: 'HostObsTest',
+    })
+    await expect(observerRoom).toBeVisible()
+    await expect(observerRoom.getByText('OPEN')).toBeVisible()
+
+    // 2. Guest joins -> Observer sees room as Host vs Guest, READY UP, 2/2 players, disabled Full button
+    await guestPage
+      .locator('[data-testid^="room-item-"]', { hasText: 'HostObsTest' })
+      .getByRole('button', { name: 'Join' })
+      .click()
+    await expect(observerRoom.getByText('HostObsTest vs GuestObsTest')).toBeVisible()
+    await expect(observerRoom.getByText('READY UP')).toBeVisible()
+    await expect(observerRoom.getByText('2/2 players')).toBeVisible()
+    await expect(observerRoom.getByRole('button', { name: 'Full' })).toBeDisabled()
+    await assertNoHorizontalOverflow(observerPage, 'Mobile Lobby with Occupied Room')
+
+    // 3. Both ready up -> Observer sees IN GAME
+    await hostPage.getByRole('button', { name: 'Ready for Battle' }).click()
+    await guestPage.getByRole('button', { name: 'Ready for Battle' }).click()
+    await expect(observerRoom.getByText('IN GAME')).toBeVisible()
+
+    // 4. Guest forfeits -> Observer sees FINISHED while Host remains on Game Over
+    await guestPage.getByRole('button', { name: 'Leave Game' }).click()
+    await guestPage.getByRole('button', { name: 'Confirm Forfeit' }).click()
+    await expect(observerRoom.getByText('FINISHED')).toBeVisible()
+    await expect(observerRoom.getByRole('button', { name: 'Full' })).toBeDisabled()
+
+    // 5. Host returns to lobby -> room is removed from Observer's lobby
+    await hostPage.getByRole('button', { name: /Return to Lobby/i }).click()
+    await expect(observerRoom).toHaveCount(0)
+  } finally {
+    await hostContext.close()
+    await guestContext.close()
+    await observerContext.close()
   }
 })

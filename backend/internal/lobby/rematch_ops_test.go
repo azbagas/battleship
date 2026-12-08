@@ -3,6 +3,7 @@ package lobby
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/azbagas/battleship/backend/internal/game"
 )
@@ -253,23 +254,22 @@ func TestFinishedMatch_ReturnToLobbyActiveRoomsCountAndUpdate(t *testing.T) {
 		t.Fatalf("host LeaveRoom failed: %v", err)
 	}
 
-	// Host should receive lobby.snapshot showing 0 active rooms
+	// Host should receive lobby.snapshot showing 1 active room while guest remains on game over screen
 	hostSnapshots := filterMessages(sHost, "lobby.snapshot")
 	if len(hostSnapshots) != 1 {
 		t.Fatalf("expected 1 lobby.snapshot to host, got %d", len(hostSnapshots))
 	}
 	snap := hostSnapshots[0].payload.(LobbySnapshotPayload)
-	if snap.TotalRooms != 0 {
-		t.Errorf("expected host to see 0 active rooms in lobby.snapshot, got %d", snap.TotalRooms)
+	if snap.TotalRooms != 1 {
+		t.Errorf("expected host to see 1 active room in lobby.snapshot while guest remains, got %d", snap.TotalRooms)
 	}
 
-	// The room still exists in memory because Guest has not left yet
+	// The room still exists in memory and counts toward capacity because Guest has not left yet
 	if mgr.TotalRoomsInMemory() != 1 {
 		t.Errorf("expected 1 room in memory while guest remains on game over screen, got %d", mgr.TotalRoomsInMemory())
 	}
-	// But active rooms count is 0
-	if mgr.TotalRooms() != 0 {
-		t.Errorf("expected 0 active rooms, got %d", mgr.TotalRooms())
+	if mgr.TotalRooms() != 1 {
+		t.Errorf("expected 1 active room while guest remains on game over screen, got %d", mgr.TotalRooms())
 	}
 
 	sHost.reset()
@@ -390,5 +390,379 @@ func TestRematch_DisconnectWithoutOfferNotifiesRemainingPlayer(t *testing.T) {
 	// Subsequent rematch attempt by host must fail with ErrOpponentNotPresent
 	if err := mgr.AcceptRematch(pHost.ID); !errors.Is(err, ErrOpponentNotPresent) {
 		t.Errorf("expected ErrOpponentNotPresent after guest disconnected, got %v", err)
+	}
+}
+
+func TestFinishedMatch_CountsTowardRoomCapUntilDeleted(t *testing.T) {
+	reg, mgr, _, pHost, pGuest, _, _, _ := setupFinishedMatch(t)
+	mgr.mu.Lock()
+	mgr.maxRooms = 1
+	mgr.mu.Unlock()
+
+	pOther, err := reg.CreatePlayer("Other")
+	if err != nil {
+		t.Fatalf("CreatePlayer failed: %v", err)
+	}
+
+	// Finished room still counts toward the 1-room cap while both players are present
+	if _, err := mgr.CreateRoom(pOther.ID); !errors.Is(err, ErrRoomCapReached) {
+		t.Fatalf("expected ErrRoomCapReached while finished room still has both players, got %v", err)
+	}
+
+	// Still counts while one player remains on the game-over screen
+	if err := mgr.LeaveRoom(pHost.ID); err != nil {
+		t.Fatalf("host LeaveRoom failed: %v", err)
+	}
+	if _, err := mgr.CreateRoom(pOther.ID); !errors.Is(err, ErrRoomCapReached) {
+		t.Fatalf("expected ErrRoomCapReached while guest remains in finished room, got %v", err)
+	}
+
+	// Once both players have left and the room is deleted, a new room can be created
+	if err := mgr.LeaveRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest LeaveRoom failed: %v", err)
+	}
+	if _, err := mgr.CreateRoom(pOther.ID); err != nil {
+		t.Fatalf("expected CreateRoom to succeed after finished room deleted, got %v", err)
+	}
+}
+
+func TestReturnToRoom_FirstPlayerEntersReadyUpWithOpponentWaiting(t *testing.T) {
+	reg, mgr, _, pHost, pGuest, sHost, sGuest, room := setupFinishedMatch(t)
+
+	pObserver, err := reg.CreatePlayer("LobbyObserver")
+	if err != nil {
+		t.Fatalf("CreatePlayer observer failed: %v", err)
+	}
+	sObserver := &mockSender{}
+	mgr.RegisterConnection(pObserver.ID, sObserver)
+	mgr.SubscribeToLobby(pObserver.ID)
+
+	// 1. Guest (Rui) clicks Return to Room first while Host (Moskov) is still on Game Over
+	if err := mgr.ReturnToRoom(pGuest.ID); err != nil {
+		t.Fatalf("first ReturnToRoom failed: %v", err)
+	}
+
+	if room.Phase != PhaseReadyUp {
+		t.Fatalf("expected room to enter PhaseReadyUp, got %v", room.Phase)
+	}
+	if !room.HostPendingGameOver || room.GuestPendingGameOver {
+		t.Errorf("expected hostPending=true guestPending=false, got host=%v guest=%v", room.HostPendingGameOver, room.GuestPendingGameOver)
+	}
+
+	// Host must NOT receive room.state (stays on Game Over), only notifications
+	if msgs := filterMessages(sHost, "room.state"); len(msgs) != 0 {
+		t.Fatalf("expected no room.state sent to host, got %d", len(msgs))
+	}
+	if reqs := filterMessages(sHost, "room.returnRequested"); len(reqs) != 1 || reqs[0].payload.(RoomReturnRequestedPayload).By != pGuest.ID {
+		t.Errorf("expected room.returnRequested for host, got %+v", reqs)
+	}
+	if cancels := filterMessages(sHost, "rematch.cancelled"); len(cancels) != 1 {
+		t.Errorf("expected rematch.cancelled for host, got %+v", cancels)
+	}
+
+	// Guest receives room.readyState (HostWaiting: true) and room.state (phase: ready-up, HostWaiting: true)
+	guestReadyStates := filterMessages(sGuest, "room.readyState")
+	if len(guestReadyStates) != 1 || !guestReadyStates[0].payload.(RoomReadyStateView).HostWaiting {
+		t.Fatalf("expected guest room.readyState with HostWaiting=true, got %+v", guestReadyStates)
+	}
+	guestStates := filterMessages(sGuest, "room.state")
+	if len(guestStates) != 1 || guestStates[0].payload.(RoomStateView).Phase != PhaseReadyUp || !guestStates[0].payload.(RoomStateView).HostWaiting {
+		t.Fatalf("expected guest room.state with phase ready-up & HostWaiting=true, got %+v", guestStates)
+	}
+
+	// Guest clicking Ready keeps HostWaiting=true and does not start placement yet
+	sGuest.reset()
+	if err := mgr.ReadyRoom(pGuest.ID); err != nil {
+		t.Fatalf("ReadyRoom guest failed: %v", err)
+	}
+	if room.Phase != PhaseReadyUp {
+		t.Fatalf("expected room to stay PhaseReadyUp while host is still waiting, got %v", room.Phase)
+	}
+	rs := filterMessages(sGuest, "room.readyState")[0].payload.(RoomReadyStateView)
+	if !rs.HostWaiting || !rs.GuestReady {
+		t.Errorf("expected HostWaiting=true and GuestReady=true, got %+v", rs)
+	}
+
+	sHost.reset()
+	sGuest.reset()
+
+	// 2. Host (Moskov) clicks Return to Room -> Host enters ReadyUp and HostWaiting becomes false (Standby)
+	if err := mgr.ReturnToRoom(pHost.ID); err != nil {
+		t.Fatalf("second ReturnToRoom failed: %v", err)
+	}
+
+	if room.HostPendingGameOver || room.GuestPendingGameOver {
+		t.Errorf("expected pending flags cleared, got host=%v guest=%v", room.HostPendingGameOver, room.GuestPendingGameOver)
+	}
+	hostStates := filterMessages(sHost, "room.state")
+	if len(hostStates) != 1 || hostStates[0].payload.(RoomStateView).Phase != PhaseReadyUp {
+		t.Fatalf("expected host room.state phase ready-up, got %+v", hostStates)
+	}
+	for _, sender := range []*mockSender{sHost, sGuest} {
+		msgs := filterMessages(sender, "room.readyState")
+		if len(msgs) != 1 {
+			t.Fatalf("expected 1 room.readyState, got %d", len(msgs))
+		}
+		v := msgs[0].payload.(RoomReadyStateView)
+		if v.HostWaiting || v.GuestWaiting || v.HostReady || !v.GuestReady {
+			t.Errorf("expected host Standby (HostWaiting=false, HostReady=false) and GuestReady=true, got %+v", v)
+		}
+	}
+
+	// Host clicking Ready now advances both to placement
+	if err := mgr.ReadyRoom(pHost.ID); err != nil {
+		t.Fatalf("ReadyRoom host failed: %v", err)
+	}
+	if room.Phase != PhasePlacement {
+		t.Fatalf("expected room to advance to placement, got %v", room.Phase)
+	}
+}
+
+func TestReturnToRoom_PendingOpponentLeavePromotesReadyUpPlayerToHostWaiting(t *testing.T) {
+	reg, mgr, clock, pHost, pGuest, sHost, sGuest, room := setupFinishedMatch(t)
+
+	pObserver, err := reg.CreatePlayer("LobbyObserver")
+	if err != nil {
+		t.Fatalf("CreatePlayer observer failed: %v", err)
+	}
+	sObserver := &mockSender{}
+	mgr.RegisterConnection(pObserver.ID, sObserver)
+	mgr.SubscribeToLobby(pObserver.ID)
+
+	// Guest (Rui) returns to room first
+	if err := mgr.ReturnToRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest ReturnToRoom failed: %v", err)
+	}
+	sHost.reset()
+	sGuest.reset()
+	sObserver.reset()
+
+	clock.Advance(15 * time.Second)
+	reopenTime := clock.Now()
+
+	// Host (Moskov) leaves from Game Over -> Rui becomes Host in PhaseWaiting
+	if err := mgr.LeaveRoom(pHost.ID); err != nil {
+		t.Fatalf("host LeaveRoom failed: %v", err)
+	}
+
+	if room.Phase != PhaseWaiting {
+		t.Fatalf("expected room in PhaseWaiting, got %v", room.Phase)
+	}
+	if room.HostPlayerID != pGuest.ID || room.GuestPlayerID != "" {
+		t.Errorf("expected Rui (%s) promoted to host with empty guest, got host=%s guest=%s", pGuest.ID, room.HostPlayerID, room.GuestPlayerID)
+	}
+	if !room.CreatedAt.Equal(reopenTime) {
+		t.Errorf("expected CreatedAt refreshed to %v, got %v", reopenTime, room.CreatedAt)
+	}
+
+	if snaps := filterMessages(sHost, "lobby.snapshot"); len(snaps) != 1 {
+		t.Errorf("expected lobby.snapshot for departing host, got %d", len(snaps))
+	}
+	guestStates := filterMessages(sGuest, "room.state")
+	if len(guestStates) != 1 {
+		t.Fatalf("expected 1 room.state for promoted guest, got %d", len(guestStates))
+	}
+	gv := guestStates[0].payload.(RoomStateView)
+	if gv.Phase != PhaseWaiting || gv.Role != "host" || gv.Host.ID != pGuest.ID {
+		t.Errorf("expected promoted waiting room view for Rui, got %+v", gv)
+	}
+	obsUpdates := filterMessages(sObserver, "lobby.update")
+	if len(obsUpdates) != 1 || obsUpdates[0].payload.(LobbyUpdatePayload).Room.Phase != PhaseWaiting {
+		t.Errorf("expected lobby.update upsert with phase waiting, got %+v", obsUpdates)
+	}
+}
+
+func TestReturnToRoom_PendingOpponentDisconnectPromotesReadyUpPlayerToHostWaiting(t *testing.T) {
+	_, mgr, _, pHost, pGuest, _, sGuest, room := setupFinishedMatch(t)
+
+	if err := mgr.ReturnToRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest ReturnToRoom failed: %v", err)
+	}
+	sGuest.reset()
+
+	mgr.HandleDisconnect(pHost.ID)
+
+	if room.Phase != PhaseWaiting || room.HostPlayerID != pGuest.ID || room.GuestPlayerID != "" {
+		t.Fatalf("expected room in PhaseWaiting with Rui as host, got phase=%v host=%s guest=%s", room.Phase, room.HostPlayerID, room.GuestPlayerID)
+	}
+	if guestStates := filterMessages(sGuest, "room.state"); len(guestStates) != 1 || guestStates[0].payload.(RoomStateView).Phase != PhaseWaiting {
+		t.Fatalf("expected room.state waiting for Rui, got %+v", guestStates)
+	}
+}
+
+func TestReturnToRoom_ReadyUpPlayerLeavesBeforePendingOpponentReturns(t *testing.T) {
+	_, mgr, _, pHost, pGuest, sHost, sGuest, room := setupFinishedMatch(t)
+
+	// Guest returns to ReadyUp first
+	if err := mgr.ReturnToRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest ReturnToRoom failed: %v", err)
+	}
+	sHost.reset()
+	sGuest.reset()
+
+	// Guest changes mind and leaves ReadyUp while Host is still on Game Over
+	if err := mgr.LeaveRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest LeaveRoom failed: %v", err)
+	}
+
+	if room.Phase != PhaseFinished || room.HostPlayerID != pHost.ID || room.GuestPlayerID != "" {
+		t.Fatalf("expected room back in PhaseFinished for host only, got phase=%v host=%s guest=%s", room.Phase, room.HostPlayerID, room.GuestPlayerID)
+	}
+	if cancelled := filterMessages(sHost, "room.returnCancelled"); len(cancelled) != 1 || cancelled[0].payload.(RoomReturnCancelledPayload).Reason != "left" {
+		t.Fatalf("expected room.returnCancelled for host, got %+v", cancelled)
+	}
+
+	// Host now clicks Return to Room -> opens PhaseWaiting
+	if err := mgr.ReturnToRoom(pHost.ID); err != nil {
+		t.Fatalf("host ReturnToRoom failed: %v", err)
+	}
+	if room.Phase != PhaseWaiting {
+		t.Fatalf("expected PhaseWaiting, got %v", room.Phase)
+	}
+}
+
+func TestReturnToRoom_HostReopensWaitingAfterGuestLeft(t *testing.T) {
+	reg, mgr, clock, pHost, pGuest, sHost, _, room := setupFinishedMatch(t)
+
+	pObserver, err := reg.CreatePlayer("LobbyObserver")
+	if err != nil {
+		t.Fatalf("CreatePlayer observer failed: %v", err)
+	}
+	sObserver := &mockSender{}
+	mgr.RegisterConnection(pObserver.ID, sObserver)
+	mgr.SubscribeToLobby(pObserver.ID)
+
+	if err := mgr.LeaveRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest LeaveRoom failed: %v", err)
+	}
+	sHost.reset()
+	sObserver.reset()
+
+	clock.Advance(45 * time.Second)
+	reopenTime := clock.Now()
+
+	if err := mgr.ReturnToRoom(pHost.ID); err != nil {
+		t.Fatalf("host ReturnToRoom failed: %v", err)
+	}
+
+	if room.Phase != PhaseWaiting {
+		t.Fatalf("expected phase waiting, got %v", room.Phase)
+	}
+	if room.HostPlayerID != pHost.ID || room.GuestPlayerID != "" {
+		t.Errorf("expected host=%s guest='', got host=%s guest=%s", pHost.ID, room.HostPlayerID, room.GuestPlayerID)
+	}
+	if !room.CreatedAt.Equal(reopenTime) {
+		t.Errorf("expected CreatedAt refreshed to %v, got %v", reopenTime, room.CreatedAt)
+	}
+
+	hostStates := filterMessages(sHost, "room.state")
+	if len(hostStates) != 1 || hostStates[0].payload.(RoomStateView).Phase != PhaseWaiting {
+		t.Fatalf("expected host room.state with waiting phase, got %+v", hostStates)
+	}
+
+	obsUpdates := filterMessages(sObserver, "lobby.update")
+	if len(obsUpdates) != 1 || obsUpdates[0].payload.(LobbyUpdatePayload).Room.Phase != PhaseWaiting {
+		t.Fatalf("expected observer lobby.update with waiting phase, got %+v", obsUpdates)
+	}
+
+	// New challenger can join the reopened waiting room
+	pChallenger, err := reg.CreatePlayer("Challenger")
+	if err != nil {
+		t.Fatalf("CreatePlayer challenger failed: %v", err)
+	}
+	sChallenger := &mockSender{}
+	mgr.RegisterConnection(pChallenger.ID, sChallenger)
+
+	if _, err := mgr.JoinRoom(pChallenger.ID, room.ID); err != nil {
+		t.Fatalf("JoinRoom on reopened room failed: %v", err)
+	}
+	if room.Phase != PhaseReadyUp || room.GuestPlayerID != pChallenger.ID {
+		t.Fatalf("expected reopened room to transition to ready-up with challenger, got phase=%v guest=%s", room.Phase, room.GuestPlayerID)
+	}
+}
+
+func TestReturnToRoom_GuestPromotedToHostAfterHostForfeit(t *testing.T) {
+	reg, mgr, _, pHost, pGuest, _, sGuest, room := setupPlacementTest(t)
+
+	if err := mgr.LeaveRoom(pHost.ID); err != nil {
+		t.Fatalf("host LeaveRoom forfeit failed: %v", err)
+	}
+	if room.Phase != PhaseFinished || room.EndReason != endReasonForfeit {
+		t.Fatalf("expected finished forfeit room, got phase=%v reason=%v", room.Phase, room.EndReason)
+	}
+
+	sGuest.reset()
+	if err := mgr.ReturnToRoom(pGuest.ID); err != nil {
+		t.Fatalf("guest ReturnToRoom failed: %v", err)
+	}
+
+	if room.Phase != PhaseWaiting {
+		t.Fatalf("expected phase waiting, got %v", room.Phase)
+	}
+	if room.HostPlayerID != pGuest.ID || room.GuestPlayerID != "" {
+		t.Errorf("expected guest %s promoted to host, got host=%s guest=%s", pGuest.ID, room.HostPlayerID, room.GuestPlayerID)
+	}
+
+	guestStates := filterMessages(sGuest, "room.state")
+	if len(guestStates) != 1 {
+		t.Fatalf("expected 1 room.state for promoted guest, got %d", len(guestStates))
+	}
+	view := guestStates[0].payload.(RoomStateView)
+	if view.Phase != PhaseWaiting || view.Role != "host" || view.Host.ID != pGuest.ID {
+		t.Errorf("expected promoted host view, got %+v", view)
+	}
+
+	pNew, err := reg.CreatePlayer("NewOpponent")
+	if err != nil {
+		t.Fatalf("CreatePlayer failed: %v", err)
+	}
+	sNew := &mockSender{}
+	mgr.RegisterConnection(pNew.ID, sNew)
+	if _, err := mgr.JoinRoom(pNew.ID, room.ID); err != nil {
+		t.Fatalf("JoinRoom failed on guest-promoted waiting room: %v", err)
+	}
+}
+
+func TestReturnToRoom_HostReopensWaitingAfterDisconnectTimeout(t *testing.T) {
+	reg, mgr, clock, pHost, pGuest, _, _, room := setupPlacementTest(t)
+
+	reg.DetachConnection(pGuest.SessionToken)
+	mgr.UnregisterConnection(pGuest.ID)
+	mgr.HandleDisconnect(pGuest.ID)
+	clock.Advance(61 * time.Second)
+
+	if room.Phase != PhaseFinished || room.EndReason != endReasonDisconnectTimeout {
+		t.Fatalf("expected disconnect_timeout finish, got phase=%v reason=%v", room.Phase, room.EndReason)
+	}
+
+	if err := mgr.ReturnToRoom(pHost.ID); err != nil {
+		t.Fatalf("ReturnToRoom after disconnect timeout failed: %v", err)
+	}
+	if room.Phase != PhaseWaiting || room.HostPlayerID != pHost.ID || room.GuestPlayerID != "" {
+		t.Errorf("expected waiting room owned by host, got phase=%v host=%s guest=%s", room.Phase, room.HostPlayerID, room.GuestPlayerID)
+	}
+}
+
+func TestReturnToRoom_RejectsNonFinishedAndAIMatches(t *testing.T) {
+	reg, mgr, _, pHost, _, _, _, _ := setupPlacementTest(t)
+
+	if err := mgr.ReturnToRoom(pHost.ID); !errors.Is(err, ErrNotInFinished) {
+		t.Errorf("expected ErrNotInFinished during placement, got %v", err)
+	}
+
+	pSolo, err := reg.CreatePlayer("Solo")
+	if err != nil {
+		t.Fatalf("CreatePlayer solo failed: %v", err)
+	}
+	sSolo := &mockSender{}
+	mgr.RegisterConnection(pSolo.ID, sSolo)
+	aiRoom, err := mgr.CreateAIRoom(pSolo.ID)
+	if err != nil {
+		t.Fatalf("CreateAIRoom failed: %v", err)
+	}
+	mgr.SetRoomFinishedForTesting(aiRoom.ID, pSolo.ID, endReasonAllSunk)
+
+	if err := mgr.ReturnToRoom(pSolo.ID); !errors.Is(err, ErrReturnToRoomNotAllowed) {
+		t.Errorf("expected ErrReturnToRoomNotAllowed for AI match, got %v", err)
 	}
 }

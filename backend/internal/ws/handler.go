@@ -81,12 +81,21 @@ func WithHandshakeRateLimit(rate, burst float64) HandlerOption {
 	}
 }
 
+// WithIdleTimeout configures the inactivity timeout after which a connected player with no
+// client messages is automatically signed out. A duration <= 0 disables idle sign-out.
+func WithIdleTimeout(d time.Duration) HandlerOption {
+	return func(h *Handler) {
+		h.idleTimeout = d
+	}
+}
+
 // Handler manages WebSocket upgrades, handshake, and message dispatch.
 type Handler struct {
 	registry         *lobby.SessionRegistry
 	lobby            *lobby.LobbyManager
 	pingInterval     time.Duration
 	pingTimeout      time.Duration
+	idleTimeout      time.Duration
 	originPatterns   []string
 	allowAllOrigins  bool
 	trustProxy       bool
@@ -107,6 +116,7 @@ func NewHandler(registry *lobby.SessionRegistry, lobbyMgr *lobby.LobbyManager, o
 		lobby:            lobbyMgr,
 		pingInterval:     15 * time.Second,
 		pingTimeout:      5 * time.Second,
+		idleTimeout:      15 * time.Minute,
 		originPatterns:   []string{"localhost:*", "127.0.0.1:*"},
 		allowAllOrigins:  false,
 		trustProxy:       false,
@@ -231,11 +241,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go h.heartbeatLoop(sessionCtx, conn, player.ID)
 	}
 
+	var idleTimedOut atomic.Bool
+
 	// Detach connection and clean up lobby state when this connection terminates.
 	defer func() {
 		slog.Info("websocket connection closed", "playerId", player.ID, "remoteAddr", r.RemoteAddr)
 		h.lobby.UnsubscribeFromLobby(player.ID)
 		h.lobby.UnregisterConnection(player.ID)
+		if idleTimedOut.Load() {
+			h.lobby.HandleIdleTimeout(player.ID)
+			h.registry.DeleteSession(player.ID)
+			return
+		}
 		h.lobby.HandleDisconnect(player.ID)
 		h.registry.DetachConnection(player.SessionToken)
 	}()
@@ -286,15 +303,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	limiter := NewRateLimiter(h.rateLimit, h.rateBurst)
 
-	// Message pump loop: read messages until disconnection.
+	var idleTimer *time.Timer
+	if h.idleTimeout > 0 {
+		idleTimer = time.AfterFunc(h.idleTimeout, func() {
+			if !idleTimedOut.CompareAndSwap(false, true) {
+				return
+			}
+			slog.Info("player signed out due to inactivity", "playerId", player.ID, "idleTimeout", h.idleTimeout)
+			_ = sender.SendAndClose(string(TypeError), ErrorPayload{
+				Code:    ErrCodeSessionIdleTimeout,
+				Message: "Signed out due to inactivity.",
+			}, "idle timeout")
+		})
+		defer idleTimer.Stop()
+	}
+
+	// Message pump loop: read messages until disconnection or inactivity timeout.
 	for {
 		typ, msgBytes, err := conn.Read(r.Context())
 		if err != nil {
-			// Normal closure, network drop, or read limit exceeded
+			// Normal closure, network drop, idle timeout, or read limit exceeded
 			break
 		}
 		if typ != websocket.MessageText {
 			continue
+		}
+		if idleTimer != nil {
+			idleTimer.Reset(h.idleTimeout)
 		}
 
 		if !limiter.Allow() {
@@ -321,6 +356,10 @@ func (h *Handler) dispatchMessage(sender *wsSender, playerID string, inbound Inb
 		if _, err := h.lobby.CreateRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)
 		}
+	case TypeLobbyCreateAI:
+		if _, err := h.lobby.CreateAIRoom(playerID); err != nil {
+			h.handleLobbyError(sender, playerID, inbound.Type, err)
+		}
 	case TypeLobbyCancel:
 		if err := h.lobby.CancelRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)
@@ -345,6 +384,10 @@ func (h *Handler) dispatchMessage(sender *wsSender, playerID string, inbound Inb
 		}
 	case TypeRoomLeave, TypeGameLeave:
 		if err := h.lobby.LeaveRoom(playerID); err != nil {
+			h.handleLobbyError(sender, playerID, inbound.Type, err)
+		}
+	case TypeRoomReturn:
+		if err := h.lobby.ReturnToRoom(playerID); err != nil {
 			h.handleLobbyError(sender, playerID, inbound.Type, err)
 		}
 	case TypePlacementSubmit, TypePlacementReady:
@@ -398,6 +441,7 @@ var lobbyErrorCodes = []struct {
 	code   string
 }{
 	{lobby.ErrRoomCapReached, ErrCodeRoomCapReached},
+	{lobby.ErrAIRoomCapReached, ErrCodeAIRoomCapReached},
 	{lobby.ErrAlreadyInRoom, ErrCodeAlreadyInRoom},
 	{lobby.ErrRoomNotFound, ErrCodeRoomNotFound},
 	{lobby.ErrRoomNotAvailable, ErrCodeRoomNotAvailable},
@@ -413,6 +457,7 @@ var lobbyErrorCodes = []struct {
 	{lobby.ErrGameOver, ErrCodeGameOver},
 	{lobby.ErrNotInFinished, ErrCodeNotInFinished},
 	{lobby.ErrRematchNotAllowed, ErrCodeRematchNotAllowed},
+	{lobby.ErrReturnToRoomNotAllowed, ErrCodeReturnToRoomNotAllowed},
 	{lobby.ErrOpponentNotPresent, ErrCodeOpponentNotPresent},
 	{game.ErrCellAlreadyTargeted, ErrCodeCellAlreadyTargeted},
 	{game.ErrCellOutOfBounds, ErrCodeCellOutOfBounds},
@@ -434,6 +479,11 @@ func (h *Handler) handleLobbyError(sender *wsSender, playerID string, action Mes
 func rejectHandshake(conn *websocket.Conn, sender *wsSender, code, msg, closeReason string) {
 	_ = sendError(sender, code, msg)
 	_ = conn.Close(websocket.StatusPolicyViolation, closeReason)
+}
+
+func declineResumeHandshake(conn *websocket.Conn, sender *wsSender) {
+	_ = sendError(sender, ErrCodeSessionNotResumable, "No active room session to resume")
+	_ = conn.Close(websocket.StatusNormalClosure, "session not resumable")
 }
 
 func (h *Handler) createHandshakePlayer(conn *websocket.Conn, sender *wsSender, name, remoteAddr, sessionKind string) (*lobby.Player, error) {
@@ -478,17 +528,40 @@ func (h *Handler) handleHandshake(ctx context.Context, conn *websocket.Conn, sen
 	}
 
 	if payload.SessionToken == "" {
+		if payload.ResumeOnly {
+			slog.Info("resume-only handshake declined: missing token", "remoteAddr", remoteAddr)
+			declineResumeHandshake(conn, sender)
+			return nil, lobby.ErrSessionNotResumable
+		}
 		return h.createHandshakePlayer(conn, sender, payload.Name, remoteAddr, "new")
 	}
 
-	attached, attachErr := h.registry.AttachConnection(payload.SessionToken)
+	var (
+		attached  *lobby.Player
+		attachErr error
+	)
+	if payload.ResumeOnly {
+		attached, attachErr = h.registry.AttachActiveRoomConnection(payload.SessionToken)
+	} else {
+		attached, attachErr = h.registry.AttachConnection(payload.SessionToken)
+	}
 	switch {
 	case errors.Is(attachErr, lobby.ErrSessionAlreadyActive):
 		slog.Warn("handshake rejected: session already active", "displayName", payload.Name, "remoteAddr", remoteAddr)
 		rejectHandshake(conn, sender, ErrCodeSessionAlreadyActive, "Session is already active in another connection", "session already active")
 		return nil, lobby.ErrSessionAlreadyActive
 
+	case errors.Is(attachErr, lobby.ErrSessionNotResumable):
+		slog.Info("resume-only handshake declined: no active room", "displayName", payload.Name, "remoteAddr", remoteAddr)
+		declineResumeHandshake(conn, sender)
+		return nil, lobby.ErrSessionNotResumable
+
 	case errors.Is(attachErr, lobby.ErrSessionNotFound):
+		if payload.ResumeOnly {
+			slog.Info("resume-only handshake declined: session not found", "displayName", payload.Name, "remoteAddr", remoteAddr)
+			declineResumeHandshake(conn, sender)
+			return nil, lobby.ErrSessionNotResumable
+		}
 		return h.createHandshakePlayer(conn, sender, payload.Name, remoteAddr, "new (reissued)")
 
 	case attachErr != nil:

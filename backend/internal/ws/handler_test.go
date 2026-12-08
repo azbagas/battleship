@@ -69,6 +69,20 @@ func readEnvelope(t *testing.T, ctx context.Context, conn *websocket.Conn) (Mess
 	return env.Type, env.Payload
 }
 
+func readNonPresenceEnvelope(t *testing.T, ctx context.Context, conn *websocket.Conn) (MessageType, json.RawMessage) {
+	t.Helper()
+	for {
+		typ, payload := readEnvelope(t, ctx, conn)
+		if typ == TypeLobbyUpdate {
+			var upd lobby.LobbyUpdatePayload
+			if err := json.Unmarshal(payload, &upd); err == nil && upd.Action == "presence" {
+				continue
+			}
+		}
+		return typ, payload
+	}
+}
+
 func connectAndHandshake(t *testing.T, ctx context.Context, serverURL string, name string, sessionToken string) (*websocket.Conn, HelloOKPayload, lobby.LobbySnapshotPayload) {
 	t.Helper()
 	conn := dialWS(t, ctx, serverURL)
@@ -233,6 +247,145 @@ func TestHandshake_UnknownTokenCreatesNewSession(t *testing.T) {
 	}
 }
 
+func TestHandshake_ResumeOnlyDeclinesRoomlessAndRestoresActiveRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, reg, _ := setupTestServer(t)
+
+	// 1. Connect, then disconnect while roomless (in lobby)
+	conn1, ok1, _ := connectAndHandshake(t, ctx, server.URL, "Uhura", "")
+	_ = conn1.Close(websocket.StatusNormalClosure, "tab closed")
+	time.Sleep(50 * time.Millisecond)
+
+	// 2. Resume-only handshake for roomless session returns SESSION_NOT_RESUMABLE and does not create a new player
+	countBefore := reg.Count()
+	conn2 := dialWS(t, ctx, server.URL)
+	defer func() {
+		_ = conn2.Close(websocket.StatusNormalClosure, "done")
+	}()
+	data2, _ := json.Marshal(OutboundMessage{
+		Type: TypeHello,
+		Payload: HelloPayload{
+			Name:         "Uhura",
+			SessionToken: ok1.SessionToken,
+			ResumeOnly:   true,
+		},
+	})
+	if err := conn2.Write(ctx, websocket.MessageText, data2); err != nil {
+		t.Fatalf("failed to write resumeOnly hello: %v", err)
+	}
+
+	msgType2, payloadBytes2 := readEnvelope(t, ctx, conn2)
+	if msgType2 != TypeError {
+		t.Fatalf("expected %s, got %s (payload: %s)", TypeError, msgType2, string(payloadBytes2))
+	}
+	var errPayload ErrorPayload
+	_ = json.Unmarshal(payloadBytes2, &errPayload)
+	if errPayload.Code != ErrCodeSessionNotResumable {
+		t.Errorf("expected %s, got %s", ErrCodeSessionNotResumable, errPayload.Code)
+	}
+	if reg.Count() != countBefore {
+		t.Errorf("expected no new session created on declined resumeOnly, count %d -> %d", countBefore, reg.Count())
+	}
+
+	// 3. Reconnect normally, create a room, then disconnect
+	conn3, ok3, _ := connectAndHandshake(t, ctx, server.URL, "Uhura", ok1.SessionToken)
+	createData, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
+	if err := conn3.Write(ctx, websocket.MessageText, createData); err != nil {
+		t.Fatalf("failed to send lobby.create: %v", err)
+	}
+	roomType, _ := readNonPresenceEnvelope(t, ctx, conn3)
+	if roomType != TypeRoomState {
+		t.Fatalf("expected %s after lobby.create, got %s", TypeRoomState, roomType)
+	}
+	_ = conn3.Close(websocket.StatusNormalClosure, "refresh mid-room")
+	time.Sleep(50 * time.Millisecond)
+
+	// 4. Resume-only handshake succeeds and restores the active waiting room
+	conn4 := dialWS(t, ctx, server.URL)
+	defer func() {
+		_ = conn4.Close(websocket.StatusNormalClosure, "done")
+	}()
+	data4, _ := json.Marshal(OutboundMessage{
+		Type: TypeHello,
+		Payload: HelloPayload{
+			Name:         "Uhura",
+			SessionToken: ok3.SessionToken,
+			ResumeOnly:   true,
+		},
+	})
+	if err := conn4.Write(ctx, websocket.MessageText, data4); err != nil {
+		t.Fatalf("failed to write resumeOnly hello: %v", err)
+	}
+	msgType4, payloadBytes4 := readEnvelope(t, ctx, conn4)
+	if msgType4 != TypeHelloOK {
+		t.Fatalf("expected %s for active room resume, got %s (payload: %s)", TypeHelloOK, msgType4, string(payloadBytes4))
+	}
+	var ok4 HelloOKPayload
+	_ = json.Unmarshal(payloadBytes4, &ok4)
+	if ok4.PlayerID != ok3.PlayerID || ok4.RestoredState == nil {
+		t.Errorf("expected restored active room for %s, got %+v", ok3.PlayerID, ok4)
+	}
+}
+
+func TestSession_IdleTimeoutSignsOutAndReleasesRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, reg, mgr, _ := setupTestServerWithHandlerOpts(t, []HandlerOption{
+		WithRateLimit(100, 100),
+		WithIdleTimeout(150 * time.Millisecond),
+	})
+
+	conn, ok1, _ := connectAndHandshake(t, ctx, server.URL, "IdleCaptain", "")
+	defer func() {
+		_ = conn.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	// Create a waiting room, then stop sending client messages
+	createData, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
+	if err := conn.Write(ctx, websocket.MessageText, createData); err != nil {
+		t.Fatalf("failed to write lobby.create: %v", err)
+	}
+	roomType, _ := readNonPresenceEnvelope(t, ctx, conn)
+	if roomType != TypeRoomState {
+		t.Fatalf("expected %s, got %s", TypeRoomState, roomType)
+	}
+
+	// Wait for server idle timeout to send SESSION_IDLE_TIMEOUT and close the socket
+	msgType, payloadBytes := readNonPresenceEnvelope(t, ctx, conn)
+	if msgType != TypeError {
+		t.Fatalf("expected %s on idle timeout, got %s (payload: %s)", TypeError, msgType, string(payloadBytes))
+	}
+	var errPayload ErrorPayload
+	_ = json.Unmarshal(payloadBytes, &errPayload)
+	if errPayload.Code != ErrCodeSessionIdleTimeout {
+		t.Errorf("expected %s, got %s", ErrCodeSessionIdleTimeout, errPayload.Code)
+	}
+
+	// Complete the WebSocket close handshake initiated by the server.
+	if _, _, err := conn.Read(ctx); err == nil {
+		t.Fatalf("expected websocket to close after SESSION_IDLE_TIMEOUT")
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		_, exists := reg.GetByID(ok1.PlayerID)
+		if !exists && mgr.GetLobbySnapshot().TotalRooms == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if _, ok := reg.GetByID(ok1.PlayerID); ok {
+		t.Errorf("expected idle-timed-out player session to be removed from registry")
+	}
+	if snap := mgr.GetLobbySnapshot(); snap.TotalRooms != 0 {
+		t.Errorf("expected waiting room to be released on idle timeout, got totalRooms=%d", snap.TotalRooms)
+	}
+}
+
 func TestHandshake_InvalidNameRejected(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -355,7 +508,7 @@ func TestWebSocket_LobbyLifecycle(t *testing.T) {
 	_ = conn1.Write(ctx, websocket.MessageText, createMsg)
 
 	// Alice receives room.state (waiting)
-	msgType1, payload1 := readEnvelope(t, ctx, conn1)
+	msgType1, payload1 := readNonPresenceEnvelope(t, ctx, conn1)
 	if msgType1 != TypeRoomState {
 		t.Fatalf("expected %s for host Alice, got %s (payload: %s)", TypeRoomState, msgType1, string(payload1))
 	}
@@ -366,7 +519,7 @@ func TestWebSocket_LobbyLifecycle(t *testing.T) {
 	}
 
 	// Bob receives lobby.update (action: upsert)
-	msgType2, payload2 := readEnvelope(t, ctx, conn2)
+	msgType2, payload2 := readNonPresenceEnvelope(t, ctx, conn2)
 	if msgType2 != TypeLobbyUpdate {
 		t.Fatalf("expected %s for Bob, got %s (payload: %s)", TypeLobbyUpdate, msgType2, string(payload2))
 	}
@@ -421,18 +574,18 @@ func TestWebSocket_HostCancel(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
 
-	_, pHost := readEnvelope(t, ctx, connHost) // room.state
+	_, pHost := readNonPresenceEnvelope(t, ctx, connHost) // room.state
 	var roomState lobby.RoomStateView
 	_ = json.Unmarshal(pHost, &roomState)
 
-	_, _ = readEnvelope(t, ctx, connBrowser) // lobby.update (upsert)
+	_, _ = readNonPresenceEnvelope(t, ctx, connBrowser) // lobby.update (upsert)
 
 	// Host cancels
 	cancelMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCancel, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, cancelMsg)
 
 	// Host receives lobby.snapshot
-	mTypeH, pH := readEnvelope(t, ctx, connHost)
+	mTypeH, pH := readNonPresenceEnvelope(t, ctx, connHost)
 	if mTypeH != TypeLobbySnapshot {
 		t.Fatalf("expected %s for host after cancel, got %s", TypeLobbySnapshot, mTypeH)
 	}
@@ -556,16 +709,16 @@ func TestWebSocket_RoomCap(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 
 	_ = c1.Write(ctx, websocket.MessageText, createMsg)
-	t1, _ := readEnvelope(t, ctx, c1)
+	t1, _ := readNonPresenceEnvelope(t, ctx, c1)
 	if t1 != TypeRoomState {
 		t.Fatalf("p1 expected room.state, got %s", t1)
 	}
 
 	_ = c2.Write(ctx, websocket.MessageText, createMsg)
-	t2, _ := readEnvelope(t, ctx, c2)
+	t2, _ := readNonPresenceEnvelope(t, ctx, c2)
 	// c2 might have received lobby.update for c1's creation first!
 	if t2 == TypeLobbyUpdate {
-		t2, _ = readEnvelope(t, ctx, c2)
+		t2, _ = readNonPresenceEnvelope(t, ctx, c2)
 	}
 	if t2 != TypeRoomState {
 		t.Fatalf("p2 expected room.state, got %s", t2)
@@ -573,10 +726,10 @@ func TestWebSocket_RoomCap(t *testing.T) {
 
 	// 3rd room should hit ROOM_CAP_REACHED
 	_ = c3.Write(ctx, websocket.MessageText, createMsg)
-	t3, p3 := readEnvelope(t, ctx, c3)
+	t3, p3 := readNonPresenceEnvelope(t, ctx, c3)
 	// Drain any lobby.updates
 	for t3 == TypeLobbyUpdate {
-		t3, p3 = readEnvelope(t, ctx, c3)
+		t3, p3 = readNonPresenceEnvelope(t, ctx, c3)
 	}
 
 	if t3 != TypeError {
@@ -605,7 +758,7 @@ func TestWebSocket_ReadyUpFlow(t *testing.T) {
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
 
-	typ, pBytes := readEnvelope(t, ctx, connHost)
+	typ, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	if typ != TypeRoomState {
 		t.Fatalf("expected room.state for host, got %s", typ)
 	}
@@ -713,13 +866,13 @@ func TestWebSocket_ReadyUp_GuestLeave(t *testing.T) {
 
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
 	_ = connGuest.Write(ctx, websocket.MessageText, joinMsg)
@@ -774,13 +927,13 @@ func TestWebSocket_ReadyUp_HostLeave(t *testing.T) {
 
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
 	_ = connGuest.Write(ctx, websocket.MessageText, joinMsg)
@@ -823,13 +976,13 @@ func TestWebSocket_PlacementSubmitAndMutualConfirmation(t *testing.T) {
 	// Host creates room
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pBytes := readEnvelope(t, ctx, connHost)
+	_, pBytes := readNonPresenceEnvelope(t, ctx, connHost)
 	var hostRoomState lobby.RoomStateView
 	_ = json.Unmarshal(pBytes, &hostRoomState)
 	roomID := hostRoomState.RoomID
 
 	// Drain guest lobby.update
-	_, _ = readEnvelope(t, ctx, connGuest)
+	_, _ = readNonPresenceEnvelope(t, ctx, connGuest)
 
 	// Guest joins
 	joinMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyJoin, Payload: LobbyJoinPayload{RoomID: roomID}})
@@ -1292,7 +1445,7 @@ func TestHandler_ReconnectInPlacementRestoresState(t *testing.T) {
 	// 2. Host creates room
 	createMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: map[string]any{}})
 	_ = connHost.Write(ctx, websocket.MessageText, createMsg)
-	_, pCreate := readEnvelope(t, ctx, connHost)
+	_, pCreate := readNonPresenceEnvelope(t, ctx, connHost)
 	var roomStateHost lobby.RoomStateView
 	_ = json.Unmarshal(pCreate, &roomStateHost)
 	roomID := roomStateHost.RoomID
@@ -1489,6 +1642,97 @@ func TestHandler_RematchFlow(t *testing.T) {
 	}
 
 	_ = playerGuest
+}
+
+func TestHandler_ReturnToRoomFlow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	server, _, mgr := setupTestServer(t)
+
+	connHost, playerHost, _ := connectAndHandshake(t, ctx, server.URL, "HostReturn", "")
+	defer func() {
+		_ = connHost.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	connGuest, _, _ := connectAndHandshake(t, ctx, server.URL, "GuestReturn", "")
+	defer func() {
+		_ = connGuest.Close(websocket.StatusNormalClosure, "done")
+	}()
+
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{
+		Type:    TypeLobbyCreate,
+		Payload: map[string]any{},
+	})
+
+	_, pHostInit := drainUntilType(t, ctx, connHost, TypeRoomState)
+	var roomStateHost lobby.RoomStateView
+	if err := json.Unmarshal(pHostInit, &roomStateHost); err != nil {
+		t.Fatalf("unmarshal room.state: %v", err)
+	}
+	roomID := roomStateHost.RoomID
+
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{
+		Type:    TypeLobbyJoin,
+		Payload: LobbyJoinPayload{RoomID: roomID},
+	})
+	_, _ = drainUntilType(t, ctx, connHost, TypeRoomState)
+	_, _ = drainUntilType(t, ctx, connGuest, TypeRoomState)
+
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{Type: TypeRoomReady, Payload: map[string]any{}})
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{Type: TypeRoomReady, Payload: map[string]any{}})
+	_, _ = drainUntilType(t, ctx, connHost, TypeRoomState)
+	_, _ = drainUntilType(t, ctx, connGuest, TypeRoomState)
+
+	mgr.SetRoomFinishedForTesting(roomID, playerHost.PlayerID, "all_sunk")
+
+	// Host triggers room.return first -> Host enters ready-up while Guest stays on Game Over with room.returnRequested
+	mustWriteJSON(t, ctx, connHost, OutboundMessage{
+		Type:    TypeRoomReturn,
+		Payload: map[string]any{},
+	})
+
+	_, pHostReadyState := drainUntilType(t, ctx, connHost, TypeRoomState)
+	var hostView lobby.RoomStateView
+	if err := json.Unmarshal(pHostReadyState, &hostView); err != nil {
+		t.Fatalf("unmarshal host room.state: %v", err)
+	}
+	if hostView.Phase != lobby.PhaseReadyUp || !hostView.GuestWaiting {
+		t.Errorf("expected host phase ready-up with GuestWaiting=true, got %+v", hostView)
+	}
+
+	_, pGuestReq := drainUntilType(t, ctx, connGuest, TypeRoomReturnRequested)
+	var guestReq RoomReturnRequestedPayload
+	if err := json.Unmarshal(pGuestReq, &guestReq); err != nil {
+		t.Fatalf("unmarshal guest room.returnRequested: %v", err)
+	}
+	if guestReq.By != playerHost.PlayerID {
+		t.Errorf("expected guest request by host %s, got %s", playerHost.PlayerID, guestReq.By)
+	}
+
+	// Guest sends room.return -> Guest enters ready-up and both receive room.readyState with GuestWaiting=false
+	mustWriteJSON(t, ctx, connGuest, OutboundMessage{
+		Type:    TypeRoomReturn,
+		Payload: map[string]any{},
+	})
+
+	_, pGuestReadyState := drainUntilType(t, ctx, connGuest, TypeRoomState)
+	var guestView lobby.RoomStateView
+	if err := json.Unmarshal(pGuestReadyState, &guestView); err != nil {
+		t.Fatalf("unmarshal guest room.state: %v", err)
+	}
+	if guestView.Phase != lobby.PhaseReadyUp || guestView.GuestWaiting {
+		t.Errorf("expected guest phase ready-up with GuestWaiting=false, got %+v", guestView)
+	}
+
+	_, pHostUpdatedRS := drainUntilType(t, ctx, connHost, TypeRoomReadyState)
+	var updatedRS lobby.RoomReadyStateView
+	if err := json.Unmarshal(pHostUpdatedRS, &updatedRS); err != nil {
+		t.Fatalf("unmarshal host room.readyState: %v", err)
+	}
+	if updatedRS.GuestWaiting || updatedRS.HostWaiting {
+		t.Errorf("expected both waiting flags false after guest returns, got %+v", updatedRS)
+	}
 }
 
 func TestHandler_OriginCheck(t *testing.T) {
@@ -2286,5 +2530,211 @@ func TestWSSender_SlowConsumerOutboxOverflowClosesWithoutBlocking(t *testing.T) 
 		}
 	case <-time.After(1 * time.Second):
 		t.Fatal("Send blocked on full outbox instead of dropping slow consumer immediately")
+	}
+}
+
+func TestWebSocket_CreateAIRoomAndBattleTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _, _ := setupTestServerWithHandlerOpts(
+		t,
+		[]HandlerOption{WithRateLimit(100, 100)},
+		lobby.WithAITurnDelay(10*time.Millisecond),
+	)
+
+	conn, helloOK, _ := connectAndHandshake(t, ctx, server.URL, "Solo Ace", "")
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
+
+	// 1. Send lobby.createAI
+	req, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: map[string]any{}})
+	if err := conn.Write(ctx, websocket.MessageText, req); err != nil {
+		t.Fatalf("write lobby.createAI: %v", err)
+	}
+
+	msgType, payload := readEnvelope(t, ctx, conn)
+	if msgType != TypeRoomState {
+		t.Fatalf("expected %s, got %s (%s)", TypeRoomState, msgType, string(payload))
+	}
+
+	var state lobby.RoomStateView
+	if err := json.Unmarshal(payload, &state); err != nil {
+		t.Fatalf("unmarshal room.state: %v", err)
+	}
+	if !state.IsAI || state.Phase != lobby.PhasePlacement || !state.OpponentConfirmed {
+		t.Fatalf("unexpected AI room state: %+v", state)
+	}
+	if state.OpponentName != lobby.AIDisplayName {
+		t.Fatalf("expected opponentName %q, got %q", lobby.AIDisplayName, state.OpponentName)
+	}
+
+	// 2. Submit valid human fleet -> transitions to battle
+	ships := []game.PlacedShip{
+		{Type: game.ShipCarrier, Origin: game.Coord{X: 0, Y: 0}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipBattleship, Origin: game.Coord{X: 0, Y: 1}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipCruiser, Origin: game.Coord{X: 0, Y: 2}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipSubmarine, Origin: game.Coord{X: 0, Y: 3}, Orientation: game.OrientationHorizontal},
+		{Type: game.ShipDestroyer, Origin: game.Coord{X: 0, Y: 4}, Orientation: game.OrientationHorizontal},
+	}
+	submitMsg, _ := json.Marshal(OutboundMessage{
+		Type:    TypePlacementSubmit,
+		Payload: PlacementSubmitPayload{Ships: ships},
+	})
+	if err := conn.Write(ctx, websocket.MessageText, submitMsg); err != nil {
+		t.Fatalf("write placement.submit: %v", err)
+	}
+
+	var firstPlayerID string
+	for firstPlayerID == "" {
+		mt, pl := readEnvelope(t, ctx, conn)
+		if mt == TypeBattleStart {
+			var bs BattleStartPayload
+			_ = json.Unmarshal(pl, &bs)
+			firstPlayerID = bs.FirstPlayerID
+		}
+	}
+
+	// If human goes first, fire one shot so AI gets a turn and fires back
+	if firstPlayerID == helloOK.PlayerID {
+		fireMsg, _ := json.Marshal(OutboundMessage{
+			Type:    TypeBattleFire,
+			Payload: BattleFirePayload{Cell: game.Coord{X: 0, Y: 0}},
+		})
+		if err := conn.Write(ctx, websocket.MessageText, fireMsg); err != nil {
+			t.Fatalf("write battle.fire: %v", err)
+		}
+	}
+
+	// Expect an AI shot result over WebSocket within timeout
+	for {
+		mt, pl := readEnvelope(t, ctx, conn)
+		if mt == TypeBattleShotResult {
+			var sr BattleShotResultPayload
+			_ = json.Unmarshal(pl, &sr)
+			if sr.By == lobby.AIPlayerID {
+				break
+			}
+		}
+	}
+}
+
+func TestWebSocket_LobbyOnlinePlayerCount(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _, _ := setupTestServerWithHandlerOpts(t, []HandlerOption{WithRateLimit(100, 100)})
+
+	// 1. Alice connects -> initial lobby.snapshot has onlinePlayers=1
+	connAlice, _, snapAlice := connectAndHandshake(t, ctx, server.URL, "Alice", "")
+	defer func() { _ = connAlice.Close(websocket.StatusNormalClosure, "done") }()
+	if snapAlice.OnlinePlayers != 1 {
+		t.Fatalf("expected Alice snapshot onlinePlayers=1, got %d", snapAlice.OnlinePlayers)
+	}
+
+	// 2. Bob connects -> Alice receives lobby.update presence (onlinePlayers=2), Bob gets snapshot with 2
+	connBob, _, snapBob := connectAndHandshake(t, ctx, server.URL, "Bob", "")
+	if snapBob.OnlinePlayers != 2 {
+		t.Fatalf("expected Bob snapshot onlinePlayers=2, got %d", snapBob.OnlinePlayers)
+	}
+
+	typ, payload := readEnvelope(t, ctx, connAlice)
+	if typ != TypeLobbyUpdate {
+		t.Fatalf("expected Alice to receive %s, got %s", TypeLobbyUpdate, typ)
+	}
+	var updJoin lobby.LobbyUpdatePayload
+	if err := json.Unmarshal(payload, &updJoin); err != nil {
+		t.Fatalf("unmarshal lobby.update: %v", err)
+	}
+	if updJoin.Action != "presence" || updJoin.OnlinePlayers != 2 {
+		t.Fatalf("expected presence update onlinePlayers=2, got %+v", updJoin)
+	}
+
+	// 3. Bob starts an AI match -> Bob receives room.state(isAi=true); Alice gets no lobby.update because AI matches are excluded from public room count
+	createAIMsg, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: map[string]any{}})
+	if err := connBob.Write(ctx, websocket.MessageText, createAIMsg); err != nil {
+		t.Fatalf("write lobby.createAI: %v", err)
+	}
+	typBob, payloadBob := readEnvelope(t, ctx, connBob)
+	if typBob != TypeRoomState {
+		t.Fatalf("expected Bob to receive %s after AI room creation, got %s", TypeRoomState, typBob)
+	}
+	var bobState lobby.RoomStateView
+	if err := json.Unmarshal(payloadBob, &bobState); err != nil {
+		t.Fatalf("unmarshal Bob room.state: %v", err)
+	}
+	if !bobState.IsAI {
+		t.Fatalf("expected Bob room.state IsAI=true")
+	}
+
+	// 4. Bob disconnects -> Alice receives lobby.update presence with onlinePlayers=1 (no prior AI room update)
+	_ = connBob.Close(websocket.StatusNormalClosure, "bob leaving")
+	typDisc, payloadDisc := readEnvelope(t, ctx, connAlice)
+	if typDisc != TypeLobbyUpdate {
+		t.Fatalf("expected Alice to receive %s on Bob disconnect, got %s", TypeLobbyUpdate, typDisc)
+	}
+	var updDisc lobby.LobbyUpdatePayload
+	if err := json.Unmarshal(payloadDisc, &updDisc); err != nil {
+		t.Fatalf("unmarshal disconnect lobby.update: %v", err)
+	}
+	if updDisc.Action != "presence" || updDisc.OnlinePlayers != 1 || updDisc.TotalRooms != 0 {
+		t.Fatalf("expected presence update onlinePlayers=1 totalRooms=0, got %+v", updDisc)
+	}
+}
+
+func TestWebSocket_AIRoomCapIndependentOfPvPCap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	server, _, _ := setupTestServer(t, lobby.WithMaxRooms(1), lobby.WithMaxAIRooms(1))
+
+	c1, _, _ := connectAndHandshake(t, ctx, server.URL, "PvPHost", "")
+	defer func() { _ = c1.Close(websocket.StatusNormalClosure, "done") }()
+
+	c2, _, _ := connectAndHandshake(t, ctx, server.URL, "AIPlayer1", "")
+	defer func() { _ = c2.Close(websocket.StatusNormalClosure, "done") }()
+
+	c3, _, _ := connectAndHandshake(t, ctx, server.URL, "AIPlayer2", "")
+	defer func() { _ = c3.Close(websocket.StatusNormalClosure, "done") }()
+
+	// 1. Fill PvP cap (1/1)
+	createPvP, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreate, Payload: struct{}{}})
+	if err := c1.Write(ctx, websocket.MessageText, createPvP); err != nil {
+		t.Fatalf("write lobby.create: %v", err)
+	}
+	t1, _ := readNonPresenceEnvelope(t, ctx, c1)
+	if t1 != TypeRoomState {
+		t.Fatalf("expected c1 room.state, got %s", t1)
+	}
+
+	// 2. c2 can still start an AI match even though PvP cap is full
+	createAI, _ := json.Marshal(OutboundMessage{Type: TypeLobbyCreateAI, Payload: struct{}{}})
+	if err := c2.Write(ctx, websocket.MessageText, createAI); err != nil {
+		t.Fatalf("write lobby.createAI (c2): %v", err)
+	}
+	t2, _ := readNonPresenceEnvelope(t, ctx, c2)
+	for t2 == TypeLobbyUpdate {
+		t2, _ = readNonPresenceEnvelope(t, ctx, c2)
+	}
+	if t2 != TypeRoomState {
+		t.Fatalf("expected c2 room.state, got %s", t2)
+	}
+
+	// 3. c3 hits separate AI_ROOM_CAP_REACHED
+	if err := c3.Write(ctx, websocket.MessageText, createAI); err != nil {
+		t.Fatalf("write lobby.createAI (c3): %v", err)
+	}
+	t3, p3 := readNonPresenceEnvelope(t, ctx, c3)
+	for t3 == TypeLobbyUpdate {
+		t3, p3 = readNonPresenceEnvelope(t, ctx, c3)
+	}
+	if t3 != TypeError {
+		t.Fatalf("expected c3 error, got %s", t3)
+	}
+	var ep ErrorPayload
+	if err := json.Unmarshal(p3, &ep); err != nil {
+		t.Fatalf("unmarshal error payload: %v", err)
+	}
+	if ep.Code != ErrCodeAIRoomCapReached {
+		t.Fatalf("expected %s, got %s", ErrCodeAIRoomCapReached, ep.Code)
 	}
 }

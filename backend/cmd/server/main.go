@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/azbagas/battleship/backend/internal/admin"
 	"github.com/azbagas/battleship/backend/internal/lobby"
 	"github.com/azbagas/battleship/backend/internal/store"
 	"github.com/azbagas/battleship/backend/internal/ws"
@@ -24,7 +25,7 @@ type HealthResponse struct {
 }
 
 // routes sets up and returns the HTTP mux for the server.
-func routes(registry *lobby.SessionRegistry, lobbyMgr *lobby.LobbyManager, wsHandler *ws.Handler) http.Handler {
+func routes(registry *lobby.SessionRegistry, lobbyMgr *lobby.LobbyManager, wsHandler *ws.Handler, adminHandler *admin.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthzHandler)
 
@@ -32,6 +33,10 @@ func routes(registry *lobby.SessionRegistry, lobbyMgr *lobby.LobbyManager, wsHan
 		wsHandler = ws.NewHandler(registry, lobbyMgr)
 	}
 	mux.Handle("/ws", wsHandler)
+
+	if adminHandler != nil {
+		adminHandler.RegisterRoutes(mux)
+	}
 
 	return mux
 }
@@ -45,11 +50,11 @@ func healthzHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// initLogger configures the default structured logger using environment variables.
-func initLogger() {
+// initLogger configures the default structured logger from the provided level and format.
+func initLogger(logLevel, logFormat string) {
 	level := slog.LevelInfo
-	if lvlStr := os.Getenv("LOG_LEVEL"); lvlStr != "" {
-		switch strings.ToUpper(lvlStr) {
+	if logLevel != "" {
+		switch strings.ToUpper(logLevel) {
 		case "DEBUG":
 			level = slog.LevelDebug
 		case "INFO":
@@ -63,7 +68,7 @@ func initLogger() {
 
 	opts := &slog.HandlerOptions{Level: level}
 	var handler slog.Handler
-	if strings.ToLower(os.Getenv("LOG_FORMAT")) == "json" {
+	if strings.ToLower(logFormat) == "json" {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	} else {
 		handler = slog.NewTextHandler(os.Stdout, opts)
@@ -73,8 +78,8 @@ func initLogger() {
 }
 
 func main() {
-	initLogger()
 	cfg := loadConfig()
+	initLogger(cfg.LogLevel, cfg.LogFormat)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	gameStore, err := store.New(cfg.DBPath)
@@ -91,10 +96,11 @@ func main() {
 	sessionRegistry := lobby.NewSessionRegistry()
 	lobbyManager := lobby.NewLobbyManager(sessionRegistry, lobby.WithStore(gameStore))
 	wsHandler := ws.NewHandler(sessionRegistry, lobbyManager, buildWSOptions(cfg)...)
+	adminHandler := admin.NewHandler(gameStore, buildAdminConfig(cfg))
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           routes(sessionRegistry, lobbyManager, wsHandler),
+		Handler:           routes(sessionRegistry, lobbyManager, wsHandler, adminHandler),
 		ReadTimeout:       10 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,

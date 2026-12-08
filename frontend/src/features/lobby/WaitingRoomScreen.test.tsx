@@ -19,13 +19,16 @@ describe('WaitingRoomScreen', () => {
     rooms: [],
     totalRooms: 1,
     maxRooms: 10,
+    onlinePlayers: 1,
     activeRoom: mockActiveRoom,
     isCreating: false,
+    isCreatingAI: false,
     joiningRoomId: null,
     isCancelling: false,
     lobbyError: null,
     isRoomCapReached: false,
     createRoom: vi.fn(),
+    createAIRoom: vi.fn(),
     joinRoom: vi.fn(),
     cancelRoom: vi.fn(),
     clearLobbyError: vi.fn(),
@@ -57,6 +60,10 @@ describe('WaitingRoomScreen', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
   }
 
   const defaultMockSession: SessionContextValue = {

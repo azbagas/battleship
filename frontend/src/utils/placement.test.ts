@@ -6,6 +6,8 @@ import {
   validateCompleteFleet,
   generateRandomFleet,
   coordToNotation,
+  resolveGridCoordFromPoint,
+  resolveGridCoordIfInside,
   FLEET_SHIPS,
 } from './placement'
 import { PlacedShip } from '../types/protocol'
@@ -98,6 +100,37 @@ describe('placement utilities', () => {
     expect(coordToNotation({ x: 0, y: 0 })).toBe('A1')
     expect(coordToNotation({ x: 9, y: 9 })).toBe('J10')
     expect(coordToNotation({ x: 4, y: 6 })).toBe('E7')
+  })
+
+  it('resolves pointer coordinates inside and across grid gaps to the nearest clamped cell', () => {
+    // 10 columns/rows across a 436px matrix (e.g. 40px cells + 9 * 4px gaps)
+    const rect = { left: 100, top: 200, width: 436, height: 436 }
+
+    // Top-left cell A1
+    expect(resolveGridCoordFromPoint(110, 210, rect)).toEqual({ x: 0, y: 0 })
+
+    // Gap just before cell (C, row 5): roughly column 2 (C), row 4 (5)
+    expect(resolveGridCoordFromPoint(100 + 43.6 * 2.1, 200 + 43.6 * 4.9, rect)).toEqual({
+      x: 2,
+      y: 4,
+    })
+
+    // Clamps outside edges safely to [0..9]
+    expect(resolveGridCoordFromPoint(50, 150, rect)).toEqual({ x: 0, y: 0 })
+    expect(resolveGridCoordFromPoint(600, 700, rect)).toEqual({ x: 9, y: 9 })
+
+    // Rejects zero-sized rects and non-finite coordinates
+    expect(resolveGridCoordFromPoint(100, 200, { left: 0, top: 0, width: 0, height: 100 })).toBeNull()
+    expect(resolveGridCoordFromPoint(100, 200, { left: 0, top: 0, width: 100, height: 0 })).toBeNull()
+    expect(resolveGridCoordFromPoint(Number.NaN, 200, rect)).toBeNull()
+
+    // resolveGridCoordIfInside returns null outside the matrix bounds
+    const fullRect = { ...rect, right: 536, bottom: 636 }
+    expect(resolveGridCoordIfInside(110, 210, fullRect)).toEqual({ x: 0, y: 0 })
+    expect(resolveGridCoordIfInside(99, 210, fullRect)).toBeNull()
+    expect(resolveGridCoordIfInside(537, 210, fullRect)).toBeNull()
+    expect(resolveGridCoordIfInside(110, 199, fullRect)).toBeNull()
+    expect(resolveGridCoordIfInside(110, 637, fullRect)).toBeNull()
   })
 })
 

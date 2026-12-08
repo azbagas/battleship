@@ -5,6 +5,8 @@ const LOBBY_ERROR_MESSAGES: Record<string, string> = {
     'Game is no longer available. Another commander joined or the room was cancelled.',
   [ErrorCode.RoomCapReached]:
     'Maximum room capacity reached (10 rooms). Please wait for an open slot or join a waiting game.',
+  [ErrorCode.AIRoomCapReached]:
+    'Maximum AI match capacity reached (20 matches). Please try again shortly or join a public game.',
   [ErrorCode.RoomNotFound]: 'Room not found or no longer available.',
   [ErrorCode.CannotJoinOwnRoom]: 'You cannot join your own room.',
   [ErrorCode.AlreadyInRoom]: 'You already have an active room or match.',
@@ -18,6 +20,7 @@ const LOBBY_ERROR_MESSAGES: Record<string, string> = {
     'Coordinate has already been targeted. Select an uncharted grid cell.',
   [ErrorCode.GameOver]: 'The engagement has already concluded.',
   [ErrorCode.RematchNotAllowed]: 'Rematch is only available following a normal completed game.',
+  [ErrorCode.ReturnToRoomNotAllowed]: 'Return to room is only available for PvP matches.',
   [ErrorCode.OpponentNotPresent]: 'Opponent has already left the room. Rematch is unavailable.',
 }
 

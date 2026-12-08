@@ -97,4 +97,48 @@ describe('usePlacementFleet', () => {
     const { result } = setup({ serverFleet })
     expect(result.current.ships).toEqual(serverFleet)
   })
+
+  it('drags an already-placed ship by a non-origin cell, preserves offset, and rotates mid-drag', () => {
+    const { result } = setup()
+
+    // Place vertical cruiser at (1, 1) -> occupies (1,1), (1,2), (1,3)
+    act(() => result.current.handleRotate())
+    act(() => result.current.handleDockClick('cruiser'))
+    act(() => result.current.handleCellClick(1, 1))
+
+    // Rotate global orientation back to horizontal; dragging the placed vertical cruiser should adopt vertical
+    act(() => result.current.handleRotate())
+    expect(result.current.currentOrientation).toBe('horizontal')
+
+    // Grab the middle segment (1, 2), offset is (0, 1)
+    act(() => result.current.startShipDrag('cruiser', { x: 1, y: 2 }))
+    expect(result.current.currentOrientation).toBe('vertical')
+
+    // Hover over (4, 5) -> preview origin should be (4, 4) vertical
+    act(() => result.current.setHoveredCoord({ x: 4, y: 5 }))
+    expect(result.current.hoverPreview?.ship.origin).toEqual({ x: 4, y: 4 })
+    expect(result.current.hoverPreview?.valid).toBe(true)
+
+    // Rotating mid-drag flips orientation to horizontal and pivots offset (0, 1) -> (1, 0)
+    // without mutating the already-placed ship before drop
+    act(() => result.current.handleRotate())
+    expect(result.current.currentOrientation).toBe('horizontal')
+    expect(result.current.hoverPreview?.ship.origin).toEqual({ x: 3, y: 5 })
+    expect(result.current.ships).toEqual([
+      { type: 'cruiser', origin: { x: 1, y: 1 }, orientation: 'vertical' },
+    ])
+
+    // Drop on (4, 5) -> cruiser moves to (3, 5) horizontal
+    act(() => result.current.finishShipDrag({ x: 4, y: 5 }))
+    expect(result.current.ships).toEqual([
+      { type: 'cruiser', origin: { x: 3, y: 5 }, orientation: 'horizontal' },
+    ])
+
+    // Aborted drag via cancelShipDrag clears hover preview
+    act(() => result.current.startShipDrag('cruiser', { x: 3, y: 5 }))
+    act(() => result.current.setHoveredCoord({ x: 0, y: 0 }))
+    expect(result.current.hoverPreview).not.toBeNull()
+    act(() => result.current.cancelShipDrag())
+    expect(result.current.hoverPreview).toBeNull()
+  })
 })

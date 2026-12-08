@@ -22,15 +22,22 @@ export const ReadyUpScreen: React.FC = () => {
 
   const isHostReady = !!readyState?.hostReady
   const isGuestReady = !!readyState?.guestReady
+  const isHostWaiting = !!readyState?.hostWaiting
+  const isGuestWaiting = !!readyState?.guestWaiting
   const isSelfReady = role === 'host' ? isHostReady : isGuestReady
   const isOpponentReady = role === 'host' ? isGuestReady : isHostReady
+  const isOpponentWaiting = role === 'host' ? isGuestWaiting : isHostWaiting
 
   // Contextual guidance text
   let guidanceText = 'Both commanders must confirm fleet readiness before deployment commences.'
   let statusBadgeLabel = 'AWAITING READINESS'
   let statusBadgeColor = 'border-cyan-800/50 bg-cyan-950/40 text-cyan-300'
 
-  if (isHostReady && isGuestReady) {
+  if (isOpponentWaiting) {
+    guidanceText = `Waiting for ${opponentName} to return to the room.`
+    statusBadgeLabel = 'WAITING FOR OPPONENT'
+    statusBadgeColor = 'border-amber-700/50 bg-amber-950/40 text-amber-300'
+  } else if (isHostReady && isGuestReady) {
     guidanceText = 'Both commanders ready! Transitioning to fleet placement...'
     statusBadgeLabel = 'DEPLOYMENT ENGAGED'
     statusBadgeColor = 'border-emerald-700/60 bg-emerald-950/60 text-emerald-300'
@@ -96,7 +103,7 @@ export const ReadyUpScreen: React.FC = () => {
               className={`w-2 h-2 rounded-full ${
                 isSelfReady && isOpponentReady
                   ? 'bg-emerald-400 animate-ping'
-                  : isSelfReady
+                  : isOpponentWaiting || isSelfReady
                     ? 'bg-amber-400 animate-pulse'
                     : 'bg-cyan-400 animate-pulse'
               }`}
@@ -140,12 +147,19 @@ export const ReadyUpScreen: React.FC = () => {
             </span>
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium ${
-                isHostReady
-                  ? 'bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 shadow-sm shadow-emerald-900/40'
-                  : 'bg-slate-900 border border-slate-700/60 text-slate-400'
+                isHostWaiting
+                  ? 'bg-amber-950/60 border border-amber-700/50 text-amber-300'
+                  : isHostReady
+                    ? 'bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 shadow-sm shadow-emerald-900/40'
+                    : 'bg-slate-900 border border-slate-700/60 text-slate-400'
               }`}
             >
-              {isHostReady ? (
+              {isHostWaiting ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                  <span>WAITING</span>
+                </>
+              ) : isHostReady ? (
                 <>
                   <svg
                     className="w-3.5 h-3.5 text-emerald-400"
@@ -196,12 +210,19 @@ export const ReadyUpScreen: React.FC = () => {
             </span>
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium ${
-                isGuestReady
-                  ? 'bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 shadow-sm shadow-emerald-900/40'
-                  : 'bg-slate-900 border border-slate-700/60 text-slate-400'
+                isGuestWaiting
+                  ? 'bg-amber-950/60 border border-amber-700/50 text-amber-300'
+                  : isGuestReady
+                    ? 'bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 shadow-sm shadow-emerald-900/40'
+                    : 'bg-slate-900 border border-slate-700/60 text-slate-400'
               }`}
             >
-              {isGuestReady ? (
+              {isGuestWaiting ? (
+                <>
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                  <span>WAITING</span>
+                </>
+              ) : isGuestReady ? (
                 <>
                   <svg
                     className="w-3.5 h-3.5 text-emerald-400"

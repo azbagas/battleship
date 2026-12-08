@@ -15,6 +15,7 @@ const (
 	TypeHelloOK                MessageType = "hello.ok"
 	TypeError                  MessageType = "error"
 	TypeLobbyCreate            MessageType = "lobby.create"
+	TypeLobbyCreateAI          MessageType = "lobby.createAI"
 	TypeLobbyCancel            MessageType = "lobby.cancel"
 	TypeLobbyJoin              MessageType = "lobby.join"
 	TypeLobbySnapshot          MessageType = "lobby.snapshot"
@@ -23,6 +24,9 @@ const (
 	TypeRoomReady              MessageType = "room.ready"
 	TypeRoomUnready            MessageType = "room.unready"
 	TypeRoomLeave              MessageType = "room.leave"
+	TypeRoomReturn             MessageType = "room.return"
+	TypeRoomReturnRequested    MessageType = "room.returnRequested"
+	TypeRoomReturnCancelled    MessageType = "room.returnCancelled"
 	TypeGameLeave              MessageType = "game.leave"
 	TypeRoomReadyState         MessageType = "room.readyState"
 	TypePlacementSubmit        MessageType = "placement.submit"
@@ -55,9 +59,12 @@ type OutboundMessage struct {
 }
 
 // HelloPayload contains the client's handshake parameters.
+// When ResumeOnly is true, the server only resumes a session that has an active room
+// and rejects roomless or unknown tokens with SESSION_NOT_RESUMABLE instead of creating a new session.
 type HelloPayload struct {
 	Name         string `json:"name"`
 	SessionToken string `json:"sessionToken,omitempty"`
+	ResumeOnly   bool   `json:"resumeOnly,omitempty"`
 }
 
 // HelloOKPayload is sent to the client upon a successful handshake.
@@ -121,13 +128,22 @@ type RematchOfferedPayload = lobby.RematchOfferedPayload
 // RematchCancelledPayload announces cancellation of a rematch offer.
 type RematchCancelledPayload = lobby.RematchCancelledPayload
 
+// RoomReturnRequestedPayload broadcasts that a player wants to return to the room.
+type RoomReturnRequestedPayload = lobby.RoomReturnRequestedPayload
+
+// RoomReturnCancelledPayload announces cancellation of a pending return-to-room request.
+type RoomReturnCancelledPayload = lobby.RoomReturnCancelledPayload
+
 // Standard protocol error codes.
 const (
 	ErrCodeInvalidHandshake     = "INVALID_HANDSHAKE"
 	ErrCodeInvalidName          = "INVALID_NAME"
 	ErrCodeSessionAlreadyActive = "SESSION_ALREADY_ACTIVE"
+	ErrCodeSessionNotResumable  = "SESSION_NOT_RESUMABLE"
+	ErrCodeSessionIdleTimeout   = "SESSION_IDLE_TIMEOUT"
 	ErrCodeBadRequest           = "BAD_REQUEST"
 	ErrCodeRoomCapReached       = "ROOM_CAP_REACHED"
+	ErrCodeAIRoomCapReached     = "AI_ROOM_CAP_REACHED"
 	ErrCodeAlreadyInRoom        = "ALREADY_IN_ROOM"
 	ErrCodeRoomNotFound         = "ROOM_NOT_FOUND"
 	ErrCodeRoomNotAvailable     = "ROOM_NOT_AVAILABLE"
@@ -143,8 +159,9 @@ const (
 	ErrCodeCellAlreadyTargeted  = "CELL_ALREADY_TARGETED"
 	ErrCodeCellOutOfBounds      = "INVALID_COORDINATE"
 	ErrCodeGameOver             = "GAME_OVER"
-	ErrCodeNotInFinished        = "NOT_IN_FINISHED"
-	ErrCodeRematchNotAllowed    = "REMATCH_NOT_ALLOWED"
-	ErrCodeOpponentNotPresent   = "OPPONENT_NOT_PRESENT"
+	ErrCodeNotInFinished         = "NOT_IN_FINISHED"
+	ErrCodeRematchNotAllowed     = "REMATCH_NOT_ALLOWED"
+	ErrCodeReturnToRoomNotAllowed = "RETURN_TO_ROOM_NOT_ALLOWED"
+	ErrCodeOpponentNotPresent    = "OPPONENT_NOT_PRESENT"
 	ErrCodeRateLimited          = "RATE_LIMIT_EXCEEDED"
 )

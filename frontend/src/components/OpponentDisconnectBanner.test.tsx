@@ -16,13 +16,16 @@ describe('OpponentDisconnectBanner', () => {
     rooms: [],
     totalRooms: 0,
     maxRooms: 10,
+    onlinePlayers: 0,
     activeRoom: null,
     isCreating: false,
+    isCreatingAI: false,
     joiningRoomId: null,
     isCancelling: false,
     lobbyError: null,
     isRoomCapReached: false,
     createRoom: vi.fn(),
+    createAIRoom: vi.fn(),
     joinRoom: vi.fn(),
     cancelRoom: vi.fn(),
     clearLobbyError: vi.fn(),
@@ -54,6 +57,10 @@ describe('OpponentDisconnectBanner', () => {
     rematchCancelReason: null,
     acceptRematch: vi.fn(),
     declineRematch: vi.fn(),
+    isReturningToRoom: false,
+    returnToRoom: vi.fn(),
+    returnToRoomStatus: 'idle',
+    returnToRoomCancelReason: null,
   })
 
   it('renders nothing when no deadline is set', () => {

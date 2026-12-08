@@ -15,6 +15,7 @@ import (
 var (
 	ErrSessionNotFound      = errors.New("session not found")
 	ErrSessionAlreadyActive = errors.New("session already active in another connection")
+	ErrSessionNotResumable  = errors.New("session has no active room to resume")
 )
 
 // ConnectionState represents whether a player currently has an active WebSocket connection.
@@ -238,8 +239,20 @@ func (r *SessionRegistry) GetByID(id string) (*Player, bool) {
 }
 
 // AttachConnection marks an existing session as connected if currently disconnected.
-// Returns ErrSessionAlreadyActive if a concurrent connection is already using this token.
+// Returns ErrSessionAlreadyActive if a concurrent connection is already using this token,
+// or ErrSessionNotFound if the token is unknown or expired while idle without an active room.
 func (r *SessionRegistry) AttachConnection(token string) (*Player, error) {
+	return r.attachConnection(token, false)
+}
+
+// AttachActiveRoomConnection marks an existing disconnected session as connected only if it
+// is currently bound to an active room. Returns ErrSessionAlreadyActive if another connection
+// holds the token, ErrSessionNotFound if unknown or expired, or ErrSessionNotResumable if roomless.
+func (r *SessionRegistry) AttachActiveRoomConnection(token string) (*Player, error) {
+	return r.attachConnection(token, true)
+}
+
+func (r *SessionRegistry) attachConnection(token string, requireActiveRoom bool) (*Player, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -250,6 +263,19 @@ func (r *SessionRegistry) AttachConnection(token string) (*Player, error) {
 
 	if player.ConnectionState == StateConnected {
 		return nil, ErrSessionAlreadyActive
+	}
+
+	if r.idleSessionTTL > 0 &&
+		player.CurrentRoomID == "" &&
+		player.DisconnectedAt != nil &&
+		player.DisconnectedAt.Before(time.Now().UTC().Add(-r.idleSessionTTL)) {
+		delete(r.byID, player.ID)
+		delete(r.byToken, player.SessionToken)
+		return nil, ErrSessionNotFound
+	}
+
+	if requireActiveRoom && player.CurrentRoomID == "" {
+		return nil, ErrSessionNotResumable
 	}
 
 	player.ConnectionState = StateConnected
@@ -272,6 +298,19 @@ func (r *SessionRegistry) DetachConnection(token string) {
 	player.ConnectionState = StateDisconnected
 	now := time.Now().UTC()
 	player.DisconnectedAt = &now
+}
+
+// DeleteSession removes a player's session from memory completely.
+func (r *SessionRegistry) DeleteSession(playerID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	player, ok := r.byID[playerID]
+	if !ok {
+		return
+	}
+	delete(r.byID, playerID)
+	delete(r.byToken, player.SessionToken)
 }
 
 // UpdateDisplayName updates the player's display name after validation.

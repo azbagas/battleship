@@ -13,15 +13,19 @@ describe('HomeScreen', () => {
     mockClient = new WebSocketClient()
   })
 
-  it('renders callsign input, character counter, and play button', () => {
+  it('renders centered title outside card and display name input', () => {
     render(
       <SessionProvider client={mockClient}>
         <HomeScreen />
       </SessionProvider>,
     )
 
+    const titleHeader = screen.getByTestId('home-title-header')
+    const homeCard = screen.getByTestId('home-card')
+
+    expect(homeCard).not.toContainElement(titleHeader)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Battleship')
-    expect(screen.getByLabelText(/Callsign \/ Display Name/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Display Name$/i)).toBeInTheDocument()
     expect(screen.getByText('0 / 20')).toBeInTheDocument()
     const playButton = screen.getByRole('button', { name: /Play Battleship/i })
     expect(playButton).toBeDisabled()
@@ -36,7 +40,7 @@ describe('HomeScreen', () => {
       </SessionProvider>,
     )
 
-    const input = screen.getByLabelText<HTMLInputElement>(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText<HTMLInputElement>(/^Display Name$/i)
     expect(input.value).toBe('Captain Hook')
 
     // User deletes the text until empty
@@ -54,7 +58,7 @@ describe('HomeScreen', () => {
       </SessionProvider>,
     )
 
-    const input = screen.getByLabelText(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText(/^Display Name$/i)
     fireEvent.change(input, { target: { value: 'Captain Jack' } })
 
     expect(screen.getByText('12 / 20')).toBeInTheDocument()
@@ -69,7 +73,7 @@ describe('HomeScreen', () => {
       </SessionProvider>,
     )
 
-    const input = screen.getByLabelText(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText(/^Display Name$/i)
     fireEvent.change(input, { target: { value: '123456789012345678901' } }) // 21 chars
 
     expect(screen.getByText('21 / 20')).toBeInTheDocument()
@@ -85,7 +89,7 @@ describe('HomeScreen', () => {
       </SessionProvider>,
     )
 
-    const input = screen.getByLabelText(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText(/^Display Name$/i)
     fireEvent.change(input, { target: { value: 'Admiral Nelson' } })
     const playButton = screen.getByRole('button', { name: /Play Battleship/i })
     fireEvent.click(playButton)

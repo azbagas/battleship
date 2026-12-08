@@ -256,7 +256,7 @@ func TestBattle_TurnTimerAutoShot(t *testing.T) {
 }
 
 func TestBattle_WinResolution(t *testing.T) {
-	_, mgr, _, pHost, pGuest, sHost, _, _ := setupPlacementTest(t)
+	_, mgr, clock, pHost, pGuest, sHost, _, _ := setupPlacementTest(t)
 
 	_ = mgr.SubmitFleet(pHost.ID, validFleetForTest())
 	_ = mgr.SubmitFleet(pGuest.ID, validGuestFleetForTest())
@@ -280,6 +280,10 @@ func TestBattle_WinResolution(t *testing.T) {
 
 	// Host systematically sinks all guest ships (guest shoots harmless misses on their turns)
 	for i, c := range guestCells {
+		if i == len(guestCells)-1 {
+			// Advance 15s (within the 30s turn timer) before the winning shot
+			clock.Advance(15 * time.Second)
+		}
 		err := mgr.FireShot(pHost.ID, c)
 		if err != nil {
 			t.Fatalf("host shot %d at %v failed: %v", i, c, err)
@@ -305,6 +309,15 @@ func TestBattle_WinResolution(t *testing.T) {
 	}
 	if gameResult.Reason != "all_sunk" {
 		t.Errorf("expected reason all_sunk, got %v", gameResult.Reason)
+	}
+	if gameResult.DurationSec != 15 {
+		t.Errorf("expected durationSec 15, got %d", gameResult.DurationSec)
+	}
+
+	hostStates := filterMessages(sHost, "room.state")
+	lastState := hostStates[len(hostStates)-1].payload.(RoomStateView)
+	if lastState.Phase != PhaseFinished || lastState.DurationSec == nil || *lastState.DurationSec != 15 {
+		t.Errorf("expected finished room.state durationSec 15, got %+v", lastState.DurationSec)
 	}
 
 	// Subsequent shots must be rejected with ErrGameOver
@@ -409,5 +422,100 @@ func TestBattle_GameStorePersistence(t *testing.T) {
 	}
 	if rec.Player2Name != "General Officer" {
 		t.Errorf("expected Player2Name 'General Officer', got %q", rec.Player2Name)
+	}
+}
+
+func TestBattle_AFKTimerDisconnectsPlayerAndAwardsOpponentWin(t *testing.T) {
+	reg, mgr, clk, pHost, pGuest, sHost, sGuest, room := setupPlacementTest(t)
+
+	if err := mgr.SubmitFleet(pHost.ID, validFleetForTest()); err != nil {
+		t.Fatalf("host SubmitFleet failed: %v", err)
+	}
+	if err := mgr.SubmitFleet(pGuest.ID, validGuestFleetForTest()); err != nil {
+		t.Fatalf("guest SubmitFleet failed: %v", err)
+	}
+
+	sHost.reset()
+	sGuest.reset()
+
+	firstID := room.TurnPlayerID
+	secondID := pGuest.ID
+	secondSender := sGuest
+	firstSender := sHost
+	if firstID == pGuest.ID {
+		secondID = pHost.ID
+		secondSender = sHost
+		firstSender = sGuest
+	}
+
+	// First player times out at 30s -> auto-shot fires and starts their 60s AFK timer
+	clk.Advance(30 * time.Second)
+	if room.Phase != PhaseBattle {
+		t.Fatalf("expected match still in battle after first auto-shot, got %s", room.Phase)
+	}
+	if *room.afkTimerFor(firstID) == nil {
+		t.Fatalf("expected battle AFK timer to be armed after first auto-shot")
+	}
+
+	// Second player fires manually; first player stays AFK past 60s from first auto-shot
+	if err := mgr.FireShot(secondID, game.Coord{X: 0, Y: 9}); err != nil {
+		t.Fatalf("second player manual shot failed: %v", err)
+	}
+	clk.Advance(60 * time.Second)
+
+	if room.Phase != PhaseFinished {
+		t.Fatalf("expected room phase %s after 60s AFK timeout, got %s", PhaseFinished, room.Phase)
+	}
+	if room.WinnerPlayerID != secondID {
+		t.Errorf("expected opponent %s to win on AFK timeout, got %s", secondID, room.WinnerPlayerID)
+	}
+	if room.EndReason != endReasonDisconnectTimeout {
+		t.Errorf("expected end reason %q, got %q", endReasonDisconnectTimeout, room.EndReason)
+	}
+	if _, ok := reg.GetByID(firstID); ok {
+		t.Errorf("expected AFK player session to be deleted from registry")
+	}
+
+	oppGameOvers := filterMessages(secondSender, "game.over")
+	if len(oppGameOvers) != 1 {
+		t.Fatalf("expected opponent to receive 1 game.over, got %d", len(oppGameOvers))
+	}
+	afkErrors := filterMessages(firstSender, "error")
+	if len(afkErrors) == 0 {
+		t.Fatalf("expected AFK player to receive SESSION_IDLE_TIMEOUT error")
+	}
+}
+
+func TestBattle_ManualShotClearsAFKTimer(t *testing.T) {
+	_, mgr, clk, pHost, pGuest, _, _, room := setupPlacementTest(t)
+
+	if err := mgr.SubmitFleet(pHost.ID, validFleetForTest()); err != nil {
+		t.Fatalf("host SubmitFleet failed: %v", err)
+	}
+	if err := mgr.SubmitFleet(pGuest.ID, validGuestFleetForTest()); err != nil {
+		t.Fatalf("guest SubmitFleet failed: %v", err)
+	}
+
+	firstID := room.TurnPlayerID
+	secondID := pGuest.ID
+	if firstID == pGuest.ID {
+		secondID = pHost.ID
+	}
+
+	// First player misses 30s turn -> auto-shot arms 60s AFK timer
+	clk.Advance(30 * time.Second)
+	if *room.afkTimerFor(firstID) == nil {
+		t.Fatalf("expected AFK timer armed after first auto-shot")
+	}
+
+	// Second player fires, then first player returns and fires a manual shot
+	if err := mgr.FireShot(secondID, game.Coord{X: 0, Y: 9}); err != nil {
+		t.Fatalf("second player shot failed: %v", err)
+	}
+	if err := mgr.FireShot(firstID, game.Coord{X: 1, Y: 9}); err != nil {
+		t.Fatalf("first player manual shot failed: %v", err)
+	}
+	if *room.afkTimerFor(firstID) != nil {
+		t.Fatalf("expected manual shot to clear battle AFK timer")
 	}
 }

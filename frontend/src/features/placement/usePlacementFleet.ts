@@ -38,7 +38,16 @@ export function usePlacementFleet({
   const [selectedShipType, setSelectedShipType] = useState<ShipType | null>(null)
   const [currentOrientation, setCurrentOrientation] = useState<Orientation>('horizontal')
   const [draggedShipType, setDraggedShipType] = useState<ShipType | null>(null)
-  const [hoveredCoord, setHoveredCoord] = useState<Coord | null>(null)
+  const [dragOffset, setDragOffset] = useState<Coord>({ x: 0, y: 0 })
+  const [hoveredCoord, setHoveredCoordState] = useState<Coord | null>(null)
+
+  const setHoveredCoord = useCallback((coord: Coord | null) => {
+    setHoveredCoordState((prev) => {
+      if (prev === null && coord === null) return prev
+      if (prev && coord && prev.x === coord.x && prev.y === coord.y) return prev
+      return coord
+    })
+  }, [])
 
   useEffect(() => {
     if (serverFleet && serverFleet.length > 0) {
@@ -65,20 +74,34 @@ export function usePlacementFleet({
     if (!activePreviewCoord || !activeShipTypeForPreview || isFleetConfirmed) {
       return null
     }
+    const origin: Coord = draggedShipType
+      ? {
+          x: activePreviewCoord.x - dragOffset.x,
+          y: activePreviewCoord.y - dragOffset.y,
+        }
+      : activePreviewCoord
     const size = SHIP_SIZES[activeShipTypeForPreview]
-    const inBounds = isShipInBounds(activePreviewCoord, size, currentOrientation)
+    const inBounds = isShipInBounds(origin, size, currentOrientation)
     const ship: PlacedShip = {
       type: activeShipTypeForPreview,
-      origin: activePreviewCoord,
+      origin,
       orientation: currentOrientation,
     }
     return {
-      cells: inBounds ? getShipCells(activePreviewCoord, size, currentOrientation) : [],
+      cells: inBounds ? getShipCells(origin, size, currentOrientation) : [],
       valid: isValidPlacement(ship, ships),
       inBounds,
       ship,
     }
-  }, [activePreviewCoord, activeShipTypeForPreview, currentOrientation, isFleetConfirmed, ships])
+  }, [
+    activePreviewCoord,
+    activeShipTypeForPreview,
+    currentOrientation,
+    dragOffset,
+    draggedShipType,
+    isFleetConfirmed,
+    ships,
+  ])
 
   const previewCellMap = useMemo(() => {
     const map = new Map<string, boolean>()
@@ -102,6 +125,12 @@ export function usePlacementFleet({
       currentOrientation === 'horizontal' ? 'vertical' : 'horizontal'
     setCurrentOrientation(nextOrientation)
 
+    if (draggedShipType) {
+      // Pivot the grabbed cell offset around the ship's origin instead of mutating its prior slot mid-drag.
+      setDragOffset((prev) => ({ x: prev.y, y: prev.x }))
+      return
+    }
+
     // A placed ship that is selected rotates in place when the result is still valid.
     if (selectedShipType && placedShipTypes.has(selectedShipType)) {
       const existing = ships.find((s) => s.type === selectedShipType)
@@ -112,7 +141,15 @@ export function usePlacementFleet({
         }
       }
     }
-  }, [isFleetConfirmed, currentOrientation, selectedShipType, placedShipTypes, ships, commitShips])
+  }, [
+    isFleetConfirmed,
+    currentOrientation,
+    draggedShipType,
+    selectedShipType,
+    placedShipTypes,
+    ships,
+    commitShips,
+  ])
 
   const placeShipAt = useCallback(
     (type: ShipType, coord: Coord, orientation: Orientation) => {
@@ -184,35 +221,53 @@ export function usePlacementFleet({
     }
   }
 
-  const handleDragStart = (type: ShipType, e: React.DragEvent) => {
-    if (isFleetConfirmed) return
-    setDraggedShipType(type)
-    setSelectedShipType(type)
-    e.dataTransfer.setData('text/plain', type)
-    e.dataTransfer.effectAllowed = 'move'
-  }
+  const startShipDrag = useCallback(
+    (type: ShipType, grabCoord?: Coord) => {
+      if (isFleetConfirmed) return
+      const placed = ships.find((s) => s.type === type)
+      if (placed) {
+        setCurrentOrientation(placed.orientation)
+      }
+      setDraggedShipType(type)
+      setSelectedShipType(type)
+      setDragOffset(
+        placed && grabCoord
+          ? { x: grabCoord.x - placed.origin.x, y: grabCoord.y - placed.origin.y }
+          : { x: 0, y: 0 },
+      )
+    },
+    [isFleetConfirmed, ships],
+  )
 
-  const handleCellDragOver = (x: number, y: number, e: React.DragEvent) => {
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setHoveredCoord({ x, y })
-  }
-
-  const handleDrop = (x: number, y: number, e: React.DragEvent) => {
-    e.preventDefault()
-    const shipType = (e.dataTransfer.getData('text/plain') as ShipType) || draggedShipType
-    if (shipType) {
-      placeShipAt(shipType, { x, y }, currentOrientation)
-    }
+  const cancelShipDrag = useCallback(() => {
     setDraggedShipType(null)
+    setDragOffset({ x: 0, y: 0 })
     setHoveredCoord(null)
-  }
+  }, [setHoveredCoord])
+
+  const finishShipDrag = useCallback(
+    (dropCoord: Coord | null) => {
+      if (draggedShipType && dropCoord) {
+        placeShipAt(
+          draggedShipType,
+          { x: dropCoord.x - dragOffset.x, y: dropCoord.y - dragOffset.y },
+          currentOrientation,
+        )
+      }
+      setDraggedShipType(null)
+      setDragOffset({ x: 0, y: 0 })
+      setHoveredCoord(null)
+    },
+    [draggedShipType, dragOffset, currentOrientation, placeShipAt, setHoveredCoord],
+  )
 
   return {
     ships,
     selectedShipType,
     setSelectedShipType,
     currentOrientation,
+    draggedShipType,
+    dragOffset,
     setHoveredCoord,
     occupiedCellMap,
     isFleetComplete,
@@ -225,8 +280,8 @@ export function usePlacementFleet({
     handleRandomize,
     handleReset,
     handleDockClick,
-    handleDragStart,
-    handleCellDragOver,
-    handleDrop,
+    startShipDrag,
+    finishShipDrag,
+    cancelShipDrag,
   }
 }

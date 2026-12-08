@@ -48,9 +48,11 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 	}
 
 	readyState := RoomReadyStateView{
-		RoomID:     room.ID,
-		HostReady:  room.HostReady,
-		GuestReady: room.GuestReady,
+		RoomID:       room.ID,
+		HostReady:    room.HostReady,
+		GuestReady:   room.GuestReady,
+		HostWaiting:  room.HostPendingGameOver,
+		GuestWaiting: room.GuestPendingGameOver,
 	}
 
 	hostID := room.HostPlayerID
@@ -58,8 +60,11 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 
 	slog.Info("player updated ready state", "roomId", room.ID, "playerId", playerID, "hostReady", room.HostReady, "guestReady", room.GuestReady)
 
-	transitionToPlacement := ready && room.HostReady && room.GuestReady
+	transitionToPlacement := ready && room.HostReady && room.GuestReady && !room.HostPendingGameOver && !room.GuestPendingGameOver
 	var hostPlacementState, guestPlacementState RoomStateView
+	var lobbyRoomView WaitingRoomView
+	var subscribers []string
+	var totalRooms int
 	if transitionToPlacement {
 		room.Phase = PhasePlacement
 		if room.GameID == "" {
@@ -71,6 +76,11 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 		placementDeadline := m.schedulePlacementTimerLocked(room)
 		hostPlacementState = m.buildRoomStateViewLocked(room, "host")
 		guestPlacementState = m.buildRoomStateViewLocked(room, "guest")
+		if !room.IsAI {
+			lobbyRoomView = m.buildLobbyRoomViewLocked(room)
+			subscribers = m.subscriberListLocked()
+			totalRooms = m.activeRoomsCountLocked()
+		}
 		slog.Info("both players ready, room transitioned to placement", "roomId", room.ID, "hostId", hostID, "guestId", guestID, "deadline", placementDeadline)
 	}
 
@@ -81,6 +91,9 @@ func (m *LobbyManager) setReady(playerID string, ready bool) error {
 		m.send(hostID, "room.state", hostPlacementState)
 		if guestID != "" {
 			m.send(guestID, "room.state", guestPlacementState)
+		}
+		if lobbyRoomView.ID != "" {
+			m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
 		}
 	}
 
@@ -121,8 +134,88 @@ func (m *LobbyManager) LeaveRoom(playerID string) error {
 	}
 }
 
+// leaveReadyUpWithPendingGameOverLocked handles leaving or disconnecting during PhaseReadyUp
+// when one player has returned to ready-up and the other is still on Game Over.
+// Caller must hold m.mu; this method unlocks m.mu before sending.
+func (m *LobbyManager) leaveReadyUpWithPendingGameOverLocked(room *Room, playerID string, isDisconnect bool) error {
+	role, otherID, ok := room.roleAndOpponent(playerID)
+	if !ok {
+		m.mu.Unlock()
+		return ErrNotInRoom
+	}
+
+	isDepartingPending := (role == "host" && room.HostPendingGameOver) || (role == "guest" && room.GuestPendingGameOver)
+
+	room.stopAllTimers()
+	_ = m.registry.ClearCurrentRoom(playerID)
+	if !isDisconnect {
+		m.lobbySubscribers[playerID] = struct{}{}
+	}
+
+	room.HostReady = false
+	room.GuestReady = false
+	room.HostPendingGameOver = false
+	room.GuestPendingGameOver = false
+	room.HostPlayerID = otherID
+	room.GuestPlayerID = ""
+
+	if isDepartingPending {
+		// The player still on Game Over left/disconnected: promote the waiting player in ReadyUp to Host in PhaseWaiting.
+		room.Phase = PhaseWaiting
+		room.CreatedAt = m.clock.Now()
+
+		waitingView := m.buildLobbyRoomViewLocked(room)
+		otherState := m.buildRoomStateViewLocked(room, "host")
+		totalRooms := m.activeRoomsCountLocked()
+		onlinePlayers := m.onlinePlayersCountLocked()
+		subscribers := m.subscriberListLocked()
+		roomID := room.ID
+		m.mu.Unlock()
+
+		slog.Info("pending post-game player departed, waiting player promoted to host", "roomId", roomID, "departedId", playerID, "newHostId", otherID, "disconnect", isDisconnect)
+
+		if !isDisconnect {
+			m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
+		}
+		m.send(otherID, "room.state", otherState)
+		m.broadcast(subscribers, "lobby.update", LobbyUpdatePayload{
+			Action:        "upsert",
+			Room:          &waitingView,
+			TotalRooms:    totalRooms,
+			MaxRooms:      m.maxRooms,
+			OnlinePlayers: onlinePlayers,
+		})
+		return nil
+	}
+
+	// The player in ReadyUp left/disconnected while the opponent was still on Game Over.
+	room.Phase = PhaseFinished
+	lobbyRoomView := m.buildLobbyRoomViewLocked(room)
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	roomID := room.ID
+	m.mu.Unlock()
+
+	reason := "left"
+	if isDisconnect {
+		reason = "disconnected"
+	}
+	slog.Info("ready-up player departed while opponent remained on game over", "roomId", roomID, "departedId", playerID, "remainingId", otherID, "reason", reason)
+
+	if !isDisconnect {
+		m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
+	}
+	m.send(otherID, "room.returnCancelled", RoomReturnCancelledPayload{Reason: reason})
+	m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms, playerID)
+	return nil
+}
+
 // leaveReadyUpLocked executes departure rules for a ready-up room with m.mu held.
 func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
+	if room.HostPendingGameOver || room.GuestPendingGameOver {
+		return m.leaveReadyUpWithPendingGameOverLocked(room, playerID, false)
+	}
+
 	role, _, ok := room.roleAndOpponent(playerID)
 	if !ok {
 		m.mu.Unlock()
@@ -156,15 +249,11 @@ func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
 			}
 		}
 
-		hostName := m.playerDisplayName(hostID, "Host")
-		waitingView := WaitingRoomView{
-			ID:        room.ID,
-			HostName:  hostName,
-			CreatedAt: room.CreatedAt,
-		}
+		waitingView := m.buildLobbyRoomViewLocked(room)
 		hostState := m.buildRoomStateViewLocked(room, "host")
 
 		totalRooms := m.activeRoomsCountLocked()
+		onlinePlayers := m.onlinePlayersCountLocked()
 		subscribers := m.subscriberListLocked()
 		m.mu.Unlock()
 
@@ -173,10 +262,11 @@ func (m *LobbyManager) leaveReadyUpLocked(room *Room, playerID string) error {
 		m.send(hostID, "room.state", hostState)
 		m.send(guestID, "lobby.snapshot", m.GetLobbySnapshot())
 		m.broadcast(subscribers, "lobby.update", LobbyUpdatePayload{
-			Action:     "upsert",
-			Room:       &waitingView,
-			TotalRooms: totalRooms,
-			MaxRooms:   m.maxRooms,
+			Action:        "upsert",
+			Room:          &waitingView,
+			TotalRooms:    totalRooms,
+			MaxRooms:      m.maxRooms,
+			OnlinePlayers: onlinePlayers,
 		})
 
 		return nil
@@ -232,36 +322,48 @@ func (m *LobbyManager) leaveMatchLocked(room *Room, playerID string) error {
 	room.Phase = PhaseFinished
 	room.WinnerPlayerID = opponentID
 	room.EndReason = endReasonForfeit
+	room.EndedAt = m.clock.Now()
 	m.recordGameLocked(room)
 
 	_ = m.registry.ClearCurrentRoom(playerID)
 	m.lobbySubscribers[playerID] = struct{}{}
 
+	isAI := room.IsAI
+	if isAI {
+		delete(m.rooms, room.ID)
+	}
+
 	totalShots := len(room.ShotLog)
+	durationSec := room.matchDurationSec(room.EndedAt)
 	var opponentView RoomStateView
-	if opponentID != "" {
+	var lobbyRoomView WaitingRoomView
+	if opponentID != "" && !isAI {
 		opponentView = m.buildRoomStateViewLocked(room, opponentRole)
+		lobbyRoomView = m.buildLobbyRoomViewLocked(room)
 	}
 
 	totalRooms := m.activeRoomsCountLocked()
 	subscribers := m.subscriberListLocked()
 	roomID := room.ID
 
-	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots)
+	slog.Info("player forfeited match", "roomId", roomID, "playerId", playerID, "opponentId", opponentID, "totalShots", totalShots, "durationSec", durationSec, "isAi", isAI)
 	m.mu.Unlock()
 
 	m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
 
-	if opponentID != "" {
+	if opponentID != "" && !isAI {
 		m.send(opponentID, "game.over", GameOverPayload{
 			WinnerPlayerID: opponentID,
 			Reason:         endReasonForfeit,
 			TotalShots:     totalShots,
+			DurationSec:    durationSec,
 		})
 		m.send(opponentID, "room.state", opponentView)
 	}
 
-	m.broadcastLobbyRemove(subscribers, roomID, totalRooms, playerID)
+	if !isAI {
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms, playerID)
+	}
 	return nil
 }
 
@@ -293,6 +395,7 @@ func (m *LobbyManager) leaveFinishedLocked(room *Room, playerID string) error {
 		}
 	}
 
+	isAI := room.IsAI
 	roomDeleted := false
 	if !otherInRoom {
 		delete(m.rooms, room.ID)
@@ -313,7 +416,7 @@ func (m *LobbyManager) leaveFinishedLocked(room *Room, playerID string) error {
 
 	m.send(playerID, "lobby.snapshot", m.GetLobbySnapshot())
 
-	if roomDeleted {
+	if roomDeleted && !isAI {
 		m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
 	}
 

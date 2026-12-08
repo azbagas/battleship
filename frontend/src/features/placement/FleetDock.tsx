@@ -8,7 +8,7 @@ export interface FleetDockProps {
   selectedShipType: ShipType | null
   isFleetConfirmed: boolean
   onDockClick: (type: ShipType) => void
-  onDragStart: (type: ShipType, e: React.DragEvent) => void
+  onPointerDown: (type: ShipType, e: React.PointerEvent) => void
   onRemoveShip: (type: ShipType) => void
 }
 
@@ -18,7 +18,7 @@ export const FleetDock: React.FC<FleetDockProps> = ({
   selectedShipType,
   isFleetConfirmed,
   onDockClick,
-  onDragStart,
+  onPointerDown,
   onRemoveShip,
 }) => (
   <div className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-800 space-y-3">
@@ -37,16 +37,18 @@ export const FleetDock: React.FC<FleetDockProps> = ({
         return (
           <div
             key={ship.type}
-            draggable={!isFleetConfirmed}
-            onDragStart={(e) => onDragStart(ship.type, e)}
+            onPointerDown={(e) => {
+              if (isFleetConfirmed || (e.target as HTMLElement).closest('button')) return
+              onPointerDown(ship.type, e)
+            }}
             onClick={() => onDockClick(ship.type)}
-            className={`p-3 rounded-xl border transition flex items-center justify-between ${
+            className={`p-3 rounded-xl border transition flex items-center justify-between select-none ${
               isSelected
                 ? 'bg-cyan-950/70 border-cyan-500 shadow-[0_0_12px_rgba(6,182,212,0.2)]'
                 : placed
                   ? 'bg-slate-950/40 border-slate-800 text-slate-400'
-                  : 'bg-slate-950/80 border-slate-700/60 hover:border-slate-600 text-slate-200 cursor-pointer'
-            }`}
+                  : 'bg-slate-950/80 border-slate-700/60 hover:border-slate-600 text-slate-200'
+            } ${isFleetConfirmed ? '' : 'cursor-grab active:cursor-grabbing'}`}
           >
             <div className="flex items-center gap-3">
               <div>

@@ -188,4 +188,45 @@ export function sunkShipToPlacedShip(sunk: SunkShipInfo): PlacedShip | null {
   }
 }
 
+/** Maps a pointer position inside a 10×10 matrix rect to the nearest clamped cell coordinate. */
+export function resolveGridCoordFromPoint(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
+): Coord | null {
+  if (
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(clientY) ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    return null
+  }
+  const rawX = Math.floor(((clientX - rect.left) / rect.width) * GRID_SIZE)
+  const rawY = Math.floor(((clientY - rect.top) / rect.height) * GRID_SIZE)
+  return {
+    x: Math.min(GRID_SIZE - 1, Math.max(0, rawX)),
+    y: Math.min(GRID_SIZE - 1, Math.max(0, rawY)),
+  }
+}
+
+/** Maps a pointer position inside a 10×10 matrix rect to a cell coordinate, or null if outside. */
+export function resolveGridCoordIfInside(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
+): Coord | null {
+  if (
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(clientY) ||
+    clientX < rect.left ||
+    clientX > rect.right ||
+    clientY < rect.top ||
+    clientY > rect.bottom
+  ) {
+    return null
+  }
+  return resolveGridCoordFromPoint(clientX, clientY, rect)
+}
+
 

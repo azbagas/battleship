@@ -77,6 +77,7 @@ describe('LobbyProvider', () => {
     expect(result.current.rooms).toEqual([])
     expect(result.current.totalRooms).toBe(0)
     expect(result.current.maxRooms).toBe(10)
+    expect(result.current.onlinePlayers).toBe(0)
     expect(result.current.isRoomCapReached).toBe(false)
     expect(result.current.activeRoom).toBeNull()
   })
@@ -102,6 +103,7 @@ describe('LobbyProvider', () => {
       rooms: [roomNewer, roomOlder],
       totalRooms: 5,
       maxRooms: 10,
+      onlinePlayers: 4,
     }
 
     act(() => {
@@ -111,10 +113,11 @@ describe('LobbyProvider', () => {
     expect(result.current.rooms).toEqual([roomOlder, roomNewer])
     expect(result.current.totalRooms).toBe(5)
     expect(result.current.maxRooms).toBe(10)
+    expect(result.current.onlinePlayers).toBe(4)
     expect(result.current.isRoomCapReached).toBe(false)
   })
 
-  it('updates live with lobby.update upsert and remove', () => {
+  it('updates live with lobby.update upsert, remove, and presence', () => {
     const { result } = renderHook(() => useLobby(), { wrapper })
 
     const updateHandler = messageHandlers.get('lobby.update')
@@ -133,11 +136,27 @@ describe('LobbyProvider', () => {
         room: newRoom,
         totalRooms: 1,
         maxRooms: 10,
+        onlinePlayers: 3,
       } as LobbyUpdatePayload)
     })
 
     expect(result.current.rooms).toEqual([newRoom])
     expect(result.current.totalRooms).toBe(1)
+    expect(result.current.onlinePlayers).toBe(3)
+
+    // Presence-only update
+    act(() => {
+      updateHandler!({
+        action: 'presence',
+        totalRooms: 1,
+        maxRooms: 10,
+        onlinePlayers: 5,
+      } as LobbyUpdatePayload)
+    })
+
+    expect(result.current.rooms).toEqual([newRoom])
+    expect(result.current.totalRooms).toBe(1)
+    expect(result.current.onlinePlayers).toBe(5)
 
     // Remove
     act(() => {
@@ -146,11 +165,64 @@ describe('LobbyProvider', () => {
         roomId: 'r_3',
         totalRooms: 0,
         maxRooms: 10,
+        onlinePlayers: 2,
       } as LobbyUpdatePayload)
     })
 
     expect(result.current.rooms).toEqual([])
     expect(result.current.totalRooms).toBe(0)
+    expect(result.current.onlinePlayers).toBe(2)
+  })
+
+  it('sorts open waiting rooms above occupied rooms and updates phase in place on upsert', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const snapshotHandler = messageHandlers.get('lobby.snapshot')
+    const updateHandler = messageHandlers.get('lobby.update')
+
+    const occupiedOld: WaitingRoomView = {
+      id: 'r_occ',
+      hostName: 'Alice',
+      guestName: 'Bob',
+      phase: 'battle',
+      createdAt: '2026-11-09T10:00:00Z',
+    }
+    const openNewer: WaitingRoomView = {
+      id: 'r_open',
+      hostName: 'Carol',
+      phase: 'waiting',
+      createdAt: '2026-11-09T10:05:00Z',
+    }
+
+    act(() => {
+      snapshotHandler!({
+        rooms: [occupiedOld, openNewer],
+        totalRooms: 2,
+        maxRooms: 10,
+      } as LobbySnapshotPayload)
+    })
+
+    // Open room appears first even though occupied room was created earlier
+    expect(result.current.rooms.map((r) => r.id)).toEqual(['r_open', 'r_occ'])
+
+    // When r_open is joined (upsert with phase ready-up), it stays visible and sorts by createdAt among occupied
+    const openNowReadyUp: WaitingRoomView = {
+      id: 'r_open',
+      hostName: 'Carol',
+      guestName: 'Dave',
+      phase: 'ready-up',
+      createdAt: '2026-11-09T10:05:00Z',
+    }
+    act(() => {
+      updateHandler!({
+        action: 'upsert',
+        room: openNowReadyUp,
+        totalRooms: 2,
+        maxRooms: 10,
+      } as LobbyUpdatePayload)
+    })
+
+    expect(result.current.rooms).toEqual([occupiedOld, openNowReadyUp])
   })
 
   it('indicates when room cap is reached', () => {
@@ -225,6 +297,44 @@ describe('LobbyProvider', () => {
     act(() => {
       result.current.clearLobbyError()
     })
+    expect(result.current.lobbyError).toBeNull()
+  })
+
+  it('ignores session-handshake errors and clears lobbyError on hello.ok', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    act(() => {
+      for (const handler of errorHandlers) {
+        handler({
+          code: ErrorCode.SessionAlreadyActive,
+          message: 'Session is already active in another connection',
+        })
+      }
+    })
+
+    expect(result.current.lobbyError).toBeNull()
+
+    act(() => {
+      for (const handler of errorHandlers) {
+        handler({
+          code: ErrorCode.RoomNotAvailable,
+          message: 'game is no longer available',
+        })
+      }
+    })
+    expect(result.current.lobbyError).not.toBeNull()
+
+    act(() => {
+      for (const handler of helloOKHandlers) {
+        handler({
+          playerId: 'p1',
+          sessionToken: 'tok-fresh',
+          displayName: 'Admiral Nimitz',
+          restoredState: null,
+        })
+      }
+    })
+
     expect(result.current.lobbyError).toBeNull()
   })
 
@@ -551,6 +661,7 @@ describe('LobbyProvider', () => {
         winnerPlayerId: 'p1',
         reason: 'all_sunk',
         totalShots: 25,
+        durationSec: 142,
       })
       roomStateHandler!({
         roomId: 'r_draft1',
@@ -560,6 +671,7 @@ describe('LobbyProvider', () => {
         guest: { id: 'p2', name: 'Commander Spock' },
         winnerPlayerId: 'p1',
         endReason: 'all_sunk',
+        durationSec: 142,
         shotLog: [
           {
             shooterId: 'p1',
@@ -577,6 +689,7 @@ describe('LobbyProvider', () => {
     })
 
     expect(result.current.gameOverResult?.totalShots).toBe(2)
+    expect(result.current.gameOverResult?.durationSec).toBe(142)
     expect(result.current.recentEvents).toHaveLength(2)
     expect(result.current.recentEvents[0].cell).toEqual({ x: 1, y: 1 })
   })
@@ -637,6 +750,189 @@ describe('LobbyProvider', () => {
 
     expect(result.current.rematchStatus).toBe('cancelled')
     expect(result.current.rematchCancelReason).toBe('disconnected')
+  })
+
+  it('sends lobby.createAI and resets isCreatingAI on room.state or error', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    expect(result.current.isCreatingAI).toBe(false)
+
+    act(() => {
+      result.current.createAIRoom()
+    })
+
+    expect(result.current.isCreatingAI).toBe(true)
+    expect(mockClient.send).toHaveBeenCalledWith('lobby.createAI', {})
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ai_1',
+        isAi: true,
+        phase: 'placement',
+        role: 'host',
+        opponentName: 'AI Opponent',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'ai_opponent', name: 'AI Opponent' },
+        opponentConfirmed: true,
+        createdAt: '2026-11-19T12:00:00Z',
+      })
+    })
+
+    expect(result.current.isCreatingAI).toBe(false)
+    expect(result.current.activeRoom?.isAi).toBe(true)
+    expect(result.current.isOpponentConfirmed).toBe(true)
+
+    act(() => {
+      result.current.createAIRoom()
+    })
+    expect(result.current.isCreatingAI).toBe(true)
+
+    act(() => {
+      errorHandlers.forEach((h) =>
+        h({ code: ErrorCode.RoomCapReached, message: 'maximum room capacity reached' }),
+      )
+    })
+    expect(result.current.isCreatingAI).toBe(false)
+  })
+
+  it('sends room.return and clears post-game state when returning to ready-up or waiting', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    const gameOverHandler = messageHandlers.get('game.over')!
+    const shotHandler = messageHandlers.get('battle.shotResult')!
+    const readyStateHandler = messageHandlers.get('room.readyState')!
+
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'finished',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        winnerPlayerId: 'p1',
+        endReason: 'all_sunk',
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+      gameOverHandler({
+        winnerPlayerId: 'p1',
+        reason: 'all_sunk',
+        totalShots: 17,
+      })
+      shotHandler({
+        by: 'p1',
+        cell: { x: 0, y: 0 },
+        result: 'sunk',
+        sunkShip: { type: 'destroyer', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
+      })
+    })
+
+    expect(result.current.gameOverResult).not.toBeNull()
+    expect(result.current.opponentSunkShips).toHaveLength(1)
+    expect(result.current.recentEvents).toHaveLength(1)
+
+    act(() => {
+      result.current.returnToRoom()
+    })
+
+    expect(mockClient.send).toHaveBeenCalledWith('room.return', {})
+    expect(result.current.isReturningToRoom).toBe(true)
+
+    // Returning to ready-up clears battle/gameOver/rematch state
+    act(() => {
+      readyStateHandler({ roomId: 'r_ret1', hostReady: false, guestReady: false })
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'ready-up',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        hostReady: false,
+        guestReady: false,
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    expect(result.current.isReturningToRoom).toBe(false)
+    expect(result.current.activeRoom?.phase).toBe('ready-up')
+    expect(result.current.gameOverResult).toBeNull()
+    expect(result.current.opponentSunkShips).toEqual([])
+    expect(result.current.recentEvents).toEqual([])
+    expect(result.current.readyState).toEqual({ hostReady: false, guestReady: false })
+
+    // Returning to waiting also clears readyState
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret1',
+        phase: 'waiting',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        createdAt: '2026-11-10T12:05:00Z',
+      })
+    })
+
+    expect(result.current.activeRoom?.phase).toBe('waiting')
+    expect(result.current.readyState).toBeNull()
+  })
+
+  it('tracks room.returnRequested, room.returnCancelled, and hydrates hostWaiting/guestWaiting on room.readyState', () => {
+    const { result } = renderHook(() => useLobby(), { wrapper })
+
+    const roomStateHandler = messageHandlers.get('room.state')!
+    const readyStateHandler = messageHandlers.get('room.readyState')!
+    const returnRequestedHandler = messageHandlers.get('room.returnRequested')!
+    const returnCancelledHandler = messageHandlers.get('room.returnCancelled')!
+
+    act(() => {
+      roomStateHandler({
+        roomId: 'r_ret2',
+        phase: 'finished',
+        role: 'host',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        winnerPlayerId: 'p1',
+        endReason: 'all_sunk',
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    act(() => {
+      returnRequestedHandler({ by: 'p2' })
+    })
+    expect(result.current.returnToRoomStatus).toBe('requested_by_opponent')
+
+    act(() => {
+      returnCancelledHandler({ reason: 'left' })
+    })
+    expect(result.current.returnToRoomStatus).toBe('cancelled')
+    expect(result.current.returnToRoomCancelReason).toBe('left')
+
+    act(() => {
+      readyStateHandler({
+        roomId: 'r_ret2',
+        hostReady: false,
+        guestReady: false,
+        hostWaiting: true,
+      })
+      roomStateHandler({
+        roomId: 'r_ret2',
+        phase: 'ready-up',
+        role: 'guest',
+        host: { id: 'p1', name: 'Admiral Nimitz' },
+        guest: { id: 'p2', name: 'Commander Spock' },
+        hostReady: false,
+        guestReady: false,
+        hostWaiting: true,
+        createdAt: '2026-11-10T12:00:00Z',
+      })
+    })
+
+    expect(result.current.readyState).toEqual({
+      hostReady: false,
+      guestReady: false,
+      hostWaiting: true,
+    })
   })
 })
 

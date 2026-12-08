@@ -16,6 +16,7 @@ import (
 // Sentinel errors for lobby operations.
 var (
 	ErrRoomCapReached     = errors.New("maximum room capacity reached (10 rooms)")
+	ErrAIRoomCapReached   = errors.New("maximum AI match capacity reached (20 matches)")
 	ErrAlreadyInRoom      = errors.New("player already has an active room or game")
 	ErrRoomNotFound       = errors.New("room not found")
 	ErrRoomNotAvailable   = errors.New("game is no longer available")
@@ -29,9 +30,10 @@ var (
 	ErrNotInBattle        = errors.New("room is not in battle phase")
 	ErrNotYourTurn        = errors.New("not your turn to fire")
 	ErrGameOver           = errors.New("game has already finished")
-	ErrNotInFinished      = errors.New("room is not in finished phase")
-	ErrRematchNotAllowed  = errors.New("rematch is only available after a normal game end")
-	ErrOpponentNotPresent = errors.New("opponent is not in the room or disconnected")
+	ErrNotInFinished          = errors.New("room is not in finished phase")
+	ErrRematchNotAllowed      = errors.New("rematch is only available after a normal game end")
+	ErrReturnToRoomNotAllowed = errors.New("return to room is only available for PvP matches")
+	ErrOpponentNotPresent     = errors.New("opponent is not in the room or disconnected")
 )
 
 // ClientSender specifies the interface for transmitting messages to a connected player.
@@ -49,10 +51,17 @@ func WithClock(clock Clock) Option {
 	}
 }
 
-// WithMaxRooms sets the maximum allowed concurrent rooms.
+// WithMaxRooms sets the maximum allowed concurrent public PvP rooms.
 func WithMaxRooms(max int) Option {
 	return func(m *LobbyManager) {
 		m.maxRooms = max
+	}
+}
+
+// WithMaxAIRooms sets the maximum allowed concurrent solo AI rooms.
+func WithMaxAIRooms(max int) Option {
+	return func(m *LobbyManager) {
+		m.maxAIRooms = max
 	}
 }
 
@@ -77,6 +86,21 @@ func WithStore(s store.Store) Option {
 	}
 }
 
+// WithAITurnDelay sets the simulated thinking delay before the AI fires on its turn.
+func WithAITurnDelay(d time.Duration) Option {
+	return func(m *LobbyManager) {
+		m.aiTurnDelay = d
+	}
+}
+
+// WithBattleAFKTimeout sets the battle AFK disconnect timeout started after a player's first auto-shot.
+// A duration <= 0 disables the battle AFK timer.
+func WithBattleAFKTimeout(d time.Duration) Option {
+	return func(m *LobbyManager) {
+		m.battleAFKTimeout = d
+	}
+}
+
 // LobbyManager coordinates public lobby state, room lifecycles, and broadcasts.
 type LobbyManager struct {
 	mu               sync.RWMutex
@@ -86,7 +110,10 @@ type LobbyManager struct {
 	senders          map[string]ClientSender
 	clock            Clock
 	maxRooms         int
+	maxAIRooms       int
 	disconnectGrace  time.Duration
+	battleAFKTimeout time.Duration
+	aiTurnDelay      time.Duration
 	rng              *mrand.Rand
 	store            store.Store
 }
@@ -100,7 +127,10 @@ func NewLobbyManager(registry *SessionRegistry, opts ...Option) *LobbyManager {
 		senders:          make(map[string]ClientSender),
 		clock:            RealClock{},
 		maxRooms:         10,
+		maxAIRooms:       20,
 		disconnectGrace:  60 * time.Second,
+		battleAFKTimeout: battleAFKTimeout,
+		aiTurnDelay:      defaultAITurnDelay,
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -129,18 +159,38 @@ func (m *LobbyManager) rngOrCrypto() *mrand.Rand {
 	return game.NewCryptoSeededRNG()
 }
 
-// RegisterConnection attaches a player's active message sender.
+// RegisterConnection attaches a player's active message sender and notifies lobby
+// subscribers when a newly connected player comes online.
 func (m *LobbyManager) RegisterConnection(playerID string, sender ClientSender) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	_, alreadyConnected := m.senders[playerID]
 	m.senders[playerID] = sender
+	onlinePlayers := m.onlinePlayersCountLocked()
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	m.mu.Unlock()
+
+	if !alreadyConnected && len(subscribers) > 0 {
+		m.broadcastLobbyPresence(subscribers, totalRooms, onlinePlayers, playerID)
+	}
 }
 
-// UnregisterConnection detaches a player's active message sender.
+// UnregisterConnection detaches a player's active message sender and notifies lobby
+// subscribers when the connected player count decreases.
 func (m *LobbyManager) UnregisterConnection(playerID string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.senders, playerID)
+	_, existed := m.senders[playerID]
+	if existed {
+		delete(m.senders, playerID)
+	}
+	onlinePlayers := m.onlinePlayersCountLocked()
+	totalRooms := m.activeRoomsCountLocked()
+	subscribers := m.subscriberListLocked()
+	m.mu.Unlock()
+
+	if existed && len(subscribers) > 0 {
+		m.broadcastLobbyPresence(subscribers, totalRooms, onlinePlayers, playerID)
+	}
 }
 
 // SubscribeToLobby marks a player as an active listener for public lobby updates.
@@ -174,19 +224,36 @@ func (m *LobbyManager) playerDisplayName(playerID, fallback string) string {
 	if playerID == "" {
 		return fallback
 	}
+	if playerID == AIPlayerID {
+		return AIDisplayName
+	}
 	if p, ok := m.registry.GetByID(playerID); ok && p.DisplayName != "" {
 		return p.DisplayName
 	}
 	return fallback
 }
 
-// activeRoomsCountLocked returns the number of active rooms (waiting or in-play).
-// Concluded matches in PhaseFinished do not count toward active room capacity.
+// activeRoomsCountLocked returns the total number of public PvP rooms counting toward
+// capacity (waiting, in-play, or finished with players still present). Solo AI rooms are
+// tracked separately under maxAIRooms so public counts always match the lobby list.
 // Caller must hold m.mu.
 func (m *LobbyManager) activeRoomsCountLocked() int {
 	count := 0
-	for _, r := range m.rooms {
-		if r.Phase != PhaseFinished {
+	for _, room := range m.rooms {
+		if !room.IsAI {
+			count++
+		}
+	}
+	return count
+}
+
+// activeAIRoomsCountLocked returns the number of active solo AI rooms counting toward
+// maxAIRooms until the human player leaves or disconnects past grace.
+// Caller must hold m.mu.
+func (m *LobbyManager) activeAIRoomsCountLocked() int {
+	count := 0
+	for _, room := range m.rooms {
+		if room.IsAI {
 			count++
 		}
 	}
@@ -204,6 +271,9 @@ func (m *LobbyManager) subscriberListLocked() []string {
 
 // send sends a typed payload to a specific player connection without holding m.mu.
 func (m *LobbyManager) send(playerID string, msgType string, payload any) {
+	if playerID == "" || playerID == AIPlayerID {
+		return
+	}
 	m.mu.RLock()
 	sender, ok := m.senders[playerID]
 	m.mu.RUnlock()
@@ -228,24 +298,95 @@ func (m *LobbyManager) broadcast(playerIDs []string, msgType string, payload any
 	}
 }
 
-// broadcastLobbyRemove broadcasts a room removal update to subscribers excluding any listed player IDs.
-func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string, totalRooms int, excludePlayerIDs ...string) {
-	targets := subscribers
-	if len(excludePlayerIDs) > 0 {
-		targets = make([]string, 0, len(subscribers))
-		for _, sub := range subscribers {
-			if !slices.Contains(excludePlayerIDs, sub) {
-				targets = append(targets, sub)
-			}
+// onlinePlayersCountLocked returns the number of currently connected human players.
+// Caller must hold m.mu.
+func (m *LobbyManager) onlinePlayersCountLocked() int {
+	return len(m.senders)
+}
+
+// OnlinePlayers returns the number of currently connected human players across the server.
+func (m *LobbyManager) OnlinePlayers() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.onlinePlayersCountLocked()
+}
+
+// excludeSubscribers returns subscribers excluding any listed player IDs.
+func excludeSubscribers(subscribers []string, excludePlayerIDs ...string) []string {
+	if len(excludePlayerIDs) == 0 {
+		return subscribers
+	}
+	targets := make([]string, 0, len(subscribers))
+	for _, sub := range subscribers {
+		if !slices.Contains(excludePlayerIDs, sub) {
+			targets = append(targets, sub)
 		}
+	}
+	return targets
+}
+
+// broadcastLobbyPresence broadcasts an updated online player count to lobby subscribers.
+func (m *LobbyManager) broadcastLobbyPresence(subscribers []string, totalRooms, onlinePlayers int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
 	}
 
 	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
-		Action:     "remove",
-		RoomID:     roomID,
-		TotalRooms: totalRooms,
-		MaxRooms:   m.maxRooms,
+		Action:        "presence",
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: onlinePlayers,
 	})
+}
+
+// broadcastLobbyUpsert broadcasts a room upsert update to subscribers excluding any listed player IDs.
+func (m *LobbyManager) broadcastLobbyUpsert(subscribers []string, room WaitingRoomView, totalRooms int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
+	}
+
+	roomCopy := room
+	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
+		Action:        "upsert",
+		Room:          &roomCopy,
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: m.OnlinePlayers(),
+	})
+}
+
+// broadcastLobbyRemove broadcasts a room removal update to subscribers excluding any listed player IDs.
+func (m *LobbyManager) broadcastLobbyRemove(subscribers []string, roomID string, totalRooms int, excludePlayerIDs ...string) {
+	targets := excludeSubscribers(subscribers, excludePlayerIDs...)
+	if len(targets) == 0 {
+		return
+	}
+
+	m.broadcast(targets, "lobby.update", LobbyUpdatePayload{
+		Action:        "remove",
+		RoomID:        roomID,
+		TotalRooms:    totalRooms,
+		MaxRooms:      m.maxRooms,
+		OnlinePlayers: m.OnlinePlayers(),
+	})
+}
+
+// buildLobbyRoomViewLocked constructs a WaitingRoomView for a PvP room in the lobby.
+// Must be called with m.mu held.
+func (m *LobbyManager) buildLobbyRoomViewLocked(room *Room) WaitingRoomView {
+	var guestName string
+	if room.GuestPlayerID != "" {
+		guestName = m.playerDisplayName(room.GuestPlayerID, "Guest")
+	}
+	return WaitingRoomView{
+		ID:        room.ID,
+		HostName:  m.playerDisplayName(room.HostPlayerID, "Host"),
+		GuestName: guestName,
+		Phase:     room.Phase,
+		CreatedAt: room.CreatedAt,
+	}
 }
 
 // buildRoomStateViewLocked constructs a tailored RoomStateView for the given player role.
@@ -271,6 +412,7 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 
 	view := RoomStateView{
 		RoomID:         room.ID,
+		IsAI:           room.IsAI,
 		Phase:          room.Phase,
 		Role:           role,
 		OpponentName:   opponentName,
@@ -278,10 +420,12 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 		Guest:          guestView,
 		HostReady:      room.HostReady,
 		GuestReady:     room.GuestReady,
+		HostWaiting:    room.HostPendingGameOver,
+		GuestWaiting:   room.GuestPendingGameOver,
 		CreatedAt:      room.CreatedAt,
 		WinnerPlayerID: room.WinnerPlayerID,
 		EndReason:      room.EndReason,
-		ShotLog:        room.ShotLog,
+		ShotLog:        slices.Clone(room.ShotLog),
 	}
 
 	switch role {
@@ -303,22 +447,24 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 
 	switch room.Phase {
 	case PhasePlacement:
-		view.PlacementDeadline = &room.PlacementDeadline
+		pd := room.PlacementDeadline
+		view.PlacementDeadline = &pd
 		if role == "host" {
 			view.FleetConfirmed = room.HostFleetConfirmed
 			view.OpponentConfirmed = room.GuestFleetConfirmed
-			view.OwnFleet = room.HostFleet
+			view.OwnFleet = slices.Clone(room.HostFleet)
 		} else {
 			view.FleetConfirmed = room.GuestFleetConfirmed
 			view.OpponentConfirmed = room.HostFleetConfirmed
-			view.OwnFleet = room.GuestFleet
+			view.OwnFleet = slices.Clone(room.GuestFleet)
 		}
 	case PhaseBattle, PhaseFinished:
 		view.FleetConfirmed = true
 		view.OpponentConfirmed = true
 		view.TurnPlayerID = room.TurnPlayerID
 		if !room.TurnDeadline.IsZero() {
-			view.TurnDeadline = &room.TurnDeadline
+			td := room.TurnDeadline
+			view.TurnDeadline = &td
 		}
 
 		var ownBoard, targetBoard *game.Board
@@ -337,13 +483,17 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 			view.BattleView = &bv
 		}
 
-		if room.Phase == PhaseFinished && room.EndReason == endReasonAllSunk {
-			if room.RematchCancelReason != "" {
-				view.RematchCancelReason = room.RematchCancelReason
-			} else if room.HostRematch {
-				view.RematchOfferedBy = room.HostPlayerID
-			} else if room.GuestRematch {
-				view.RematchOfferedBy = room.GuestPlayerID
+		if room.Phase == PhaseFinished {
+			dur := room.matchDurationSec(room.EndedAt)
+			view.DurationSec = &dur
+			if room.EndReason == endReasonAllSunk {
+				if room.RematchCancelReason != "" {
+					view.RematchCancelReason = room.RematchCancelReason
+				} else if room.HostRematch {
+					view.RematchOfferedBy = room.HostPlayerID
+				} else if room.GuestRematch {
+					view.RematchOfferedBy = room.GuestPlayerID
+				}
 			}
 		}
 	}
@@ -351,11 +501,19 @@ func (m *LobbyManager) buildRoomStateViewLocked(room *Room, role string) RoomSta
 	return view
 }
 
-// TotalRooms returns the total number of registered active rooms (waiting and in-play).
+// TotalRooms returns the total number of public PvP rooms counting toward capacity
+// (waiting, in-play, and finished rooms that still have players present).
 func (m *LobbyManager) TotalRooms() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.activeRoomsCountLocked()
+}
+
+// TotalAIRooms returns the number of active solo AI rooms in memory.
+func (m *LobbyManager) TotalAIRooms() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.activeAIRoomsCountLocked()
 }
 
 // TotalRoomsInMemory returns the total number of all room objects in memory, including finished.

@@ -35,6 +35,8 @@ This document specifies the wire format, message catalog, state machine, and ope
 | **Outbound Write Timeout** | 5s / 64-frame queue | — | Slow/unresponsive consumers are disconnected with `StatusGoingAway` (1001). |
 | **Handshake Deadline** | 5 seconds | — | Connection closed with `StatusPolicyViolation` (1008) if valid `hello` frame is not received. |
 | **Heartbeat Ping/Pong** | 15s interval, 5s timeout | — | Dead socket detected and closed; triggers 60s disconnect grace period if player is in an active match. |
+| **Session Inactivity Timeout** | 900s (15 min) | `IDLE_TIMEOUT_SEC` | Releases any room or forfeits any active match, sends `error` (`SESSION_IDLE_TIMEOUT`), deletes session, and closes with `StatusNormalClosure` (1000). |
+| **Battle AFK Timeout** | 60s after first auto-shot | — | Cleared on next manual `battle.fire`; expiry awards opponent `disconnect_timeout` win, sends `SESSION_IDLE_TIMEOUT`, and closes AFK socket with `1000`. |
 | **Graceful Shutdown** | 5-second drain | — | Halts upgrades (HTTP 503), cleanly closes active connections with `StatusGoingAway` (1001). |
 
 ---
@@ -49,15 +51,18 @@ sequenceDiagram
 
     Client->>Server: HTTP GET /ws (Upgrade)
     Server-->>Client: HTTP 101 Switching Protocols
-    Client->>Server: hello { name, sessionToken? }
+    Client->>Server: hello { name, sessionToken?, resumeOnly? }
     alt Valid Session Resumed
         Server-->>Client: hello.ok { playerId, sessionToken, displayName, restoredState }
         opt Has Active Room
             Server-->>Client: room.state { phase, opponentName, ... }
         end
-    else New / Reissued Session
+    else New / Reissued Session (resumeOnly omitted or false)
         Server-->>Client: hello.ok { playerId, sessionToken, displayName, restoredState: null }
         Server-->>Client: lobby.snapshot { rooms, totalRooms, maxRooms }
+    else No Active Room to Resume (resumeOnly: true)
+        Server-->>Client: error { code: "SESSION_NOT_RESUMABLE", message }
+        Server--xClient: Close Frame (1000 Normal Closure)
     else Session Already Active (Second Tab)
         Server-->>Client: error { code: "SESSION_ALREADY_ACTIVE", message }
         Server--xClient: Close Frame (1008 Policy Violation)
@@ -88,16 +93,19 @@ A room progresses through five discrete phases:
                                                                     v
                                                                [ finished ]
                                                                     │
-                                                        (mutual rematch.accept)
-                                                                    v
-                                                               [ placement ]
+                                        ┌───────────────────────────┼───────────────────────────┐
+                                        │                           │                           │
+                          (mutual rematch.accept)       (room.return, both here)   (room.return, alone)
+                                        │                           │                           │
+                                        v                           v                           v
+                                  [ placement ]               [ ready-up ]                [ waiting ]
 ```
 
-1. **`waiting`**: Room created by host; listed publicly in `lobby.snapshot` / `lobby.update`.
-2. **`ready-up`**: Guest joined; room removed from public lobby. Both players toggle readiness. Guest leaving returns room to `waiting`; host leaving destroys room.
+1. **`waiting`**: Room created by host (or reopened via `room.return` when alone); listed publicly in `lobby.snapshot` / `lobby.update`.
+2. **`ready-up`**: Guest joined (or returned together via `room.return`); room remains visible in the public lobby as occupied/disabled. Both players toggle readiness. Guest leaving returns room to `waiting`; host leaving destroys room.
 3. **`placement`**: 60-second setup timer starts. Players position 5 ships. Unconfirmed ships are auto-placed on timeout.
 4. **`battle`**: Combat phase. Starting player chosen at random. 30-second turn timer alternates turns. Turn timeout auto-fires random untargeted cell (`auto: true`).
-5. **`finished`**: Game conclusion recorded in SQLite (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`). Players can accept rematch or return to lobby.
+5. **`finished`**: Game conclusion recorded in SQLite (`all_sunk`, `forfeit`, `disconnect_timeout`, or `abandoned`). Players can accept rematch (on `all_sunk`), return to room (`room.return`, PvP only), or return to lobby (`room.leave`).
 
 ---
 
@@ -111,7 +119,8 @@ Must be the first frame sent after WebSocket upgrade completes.
   "type": "hello",
   "payload": {
     "name": "Commander Alpha",
-    "sessionToken": "d3b07384d113edec49eaa6238ad5ff00" // optional, omitted on first visit
+    "sessionToken": "d3b07384d113edec49eaa6238ad5ff00", // optional, omitted on first visit
+    "resumeOnly": true // optional, true on initial page load to resume only active rooms
   }
 }
 ```
@@ -122,6 +131,15 @@ Opens a new waiting room. Rejects if player is already in a room or if the 10-ro
 ```json
 {
   "type": "lobby.create",
+  "payload": {}
+}
+```
+
+#### `lobby.createAI`
+Starts a single-player match against the server-side AI opponent (`"ai_opponent"` / `"AI Opponent"`). Skips `waiting` and `ready-up`, entering `placement` immediately with a pre-confirmed randomized AI fleet. Enforces a separate 20-room AI capacity cap (excluded from the 10-room public PvP lobby count) and rejects if the player is already in a room.
+```json
+{
+  "type": "lobby.createAI",
   "payload": {}
 }
 ```
@@ -233,6 +251,15 @@ Declines a rematch offer, notifying the opponent.
 }
 ```
 
+#### `room.return`
+Transitions the calling player from a finished PvP room into `ready-up` while keeping a still-connected opponent on Game Over marked as waiting (`hostWaiting`/`guestWaiting`, notified via `room.returnRequested`), clears the waiting flag to `STANDBY` when the second player sends `room.return`, or immediately re-opens the room as `waiting` in the public lobby if the opponent is already absent (promoting a remaining guest to host). Rejected for Solo AI matches (`RETURN_TO_ROOM_NOT_ALLOWED`).
+```json
+{
+  "type": "room.return",
+  "payload": {}
+}
+```
+
 ---
 
 ## 6. Server → Client Messages
@@ -254,7 +281,7 @@ Sent upon successful authentication.
 
 ### 6.2 Lobby Broadcasts
 #### `lobby.snapshot`
-Full list of open waiting rooms sent when entering the lobby.
+Full list of visible PvP rooms (open waiting rooms first, followed by occupied PvP rooms, each group sorted oldest first; solo AI matches are excluded) sent when entering the lobby.
 ```json
 {
   "type": "lobby.snapshot",
@@ -263,37 +290,49 @@ Full list of open waiting rooms sent when entering the lobby.
       {
         "id": "r_12345678",
         "hostName": "Admiral Nimitz",
+        "phase": "waiting",
         "createdAt": "2026-11-12T11:24:00Z"
+      },
+      {
+        "id": "r_87654321",
+        "hostName": "Captain Kirk",
+        "guestName": "Spock",
+        "phase": "battle",
+        "createdAt": "2026-11-12T11:20:00Z"
       }
     ],
-    "totalRooms": 1,
-    "maxRooms": 10
+    "totalRooms": 2,
+    "maxRooms": 10,
+    "onlinePlayers": 4
   }
 }
 ```
 
 #### `lobby.update`
-Real-time differential update when a waiting room is created, joined, cancelled, or closed.
+Real-time differential update when a PvP room is created or transitions phase (`action: "upsert"`), when a room is deleted (`action: "remove"`), or when the connected online player count changes (`action: "presence"`).
 ```json
 {
   "type": "lobby.update",
   "payload": {
-    "action": "upsert", // or "remove"
+    "action": "upsert", // "upsert", "remove", or "presence"
     "room": {
       "id": "r_12345678",
       "hostName": "Admiral Nimitz",
+      "guestName": "Commander Halsey",
+      "phase": "ready-up",
       "createdAt": "2026-11-12T11:24:00Z"
     },
     "roomId": "r_12345678",
     "totalRooms": 1,
-    "maxRooms": 10
+    "maxRooms": 10,
+    "onlinePlayers": 2
   }
 }
 ```
 
 ### 6.3 Room & Ready-Up
 #### `room.state`
-Full authoritative snapshot of the room state.
+Full authoritative snapshot of the room state (when `phase` is `"finished"`, also includes `winnerPlayerId`, `endReason`, `durationSec`, and `shotLog`).
 ```json
 {
   "type": "room.state",
@@ -399,7 +438,8 @@ Broadcasts match conclusion.
   "payload": {
     "winnerPlayerId": "p_1",
     "reason": "all_sunk", // "all_sunk", "forfeit", "disconnect_timeout", "abandoned"
-    "totalShots": 42
+    "totalShots": 42,
+    "durationSec": 185
   }
 }
 ```
@@ -422,6 +462,28 @@ Notifies that the rematch offer was declined or player left.
   "type": "rematch.cancelled",
   "payload": {
     "reason": "opponent_declined" // or "opponent_left"
+  }
+}
+```
+
+#### `room.returnRequested`
+Notifies the player remaining on Game Over that their opponent has returned to the `ready-up` room and is waiting for them.
+```json
+{
+  "type": "room.returnRequested",
+  "payload": {
+    "by": "p_1"
+  }
+}
+```
+
+#### `room.returnCancelled`
+Notifies the player remaining on Game Over that the opponent who returned to `ready-up` subsequently left or disconnected.
+```json
+{
+  "type": "room.returnCancelled",
+  "payload": {
+    "reason": "left" // or "disconnected"
   }
 }
 ```
@@ -471,7 +533,8 @@ When an invalid or out-of-turn message is received, the server responds with a s
 | `INVALID_NAME` | Display name does not meet 1–20 character requirement. | Prompt user to enter valid callsign. |
 | `SESSION_ALREADY_ACTIVE` | Second concurrent tab connected with the same session token. | Halt reconnection; prompt user to close duplicate tab. |
 | `BAD_REQUEST` | Malformed JSON or missing required fields. | Inspect client payload structure. |
-| `ROOM_CAP_REACHED` | Global 10-room cap reached. | Disable Create Game button; wait for room to conclude. |
+| `ROOM_CAP_REACHED` | Public 10-room PvP cap reached. | Disable Create Game button; wait for a public room to conclude. |
+| `AI_ROOM_CAP_REACHED` | Separate 20-room solo AI cap reached. | Show error alert; wait for an AI slot to free up or join a public game. |
 | `ALREADY_IN_ROOM` | Player tried to create or join a room while in an active room. | Must leave or finish current room first. |
 | `ROOM_NOT_FOUND` | Specified `roomId` does not exist. | Refresh lobby snapshot. |
 | `ROOM_NOT_AVAILABLE` | Room was already joined by another player (atomic join lost). | Display "game no longer available"; stay in lobby. |
@@ -487,8 +550,9 @@ When an invalid or out-of-turn message is received, the server responds with a s
 | `CELL_ALREADY_TARGETED`| Player fired at a cell previously targeted. | Mark targeted cells unclickable in target radar. |
 | `INVALID_COORDINATE` | Cell coordinates out of 0..9 grid bounds. | Clamp coordinates to 0..9. |
 | `GAME_OVER` | Action attempted on concluded game. | Transition to game over view. |
-| `NOT_IN_FINISHED` | Rematch action attempted before game finished. | Wait for game.over. |
+| `NOT_IN_FINISHED` | Rematch or return-to-room action attempted before game finished. | Wait for game.over. |
 | `REMATCH_NOT_ALLOWED` | Rematch attempted on forfeited or abandoned game. | Rematch only available after normal win. |
+| `RETURN_TO_ROOM_NOT_ALLOWED` | Return to room attempted on a Solo AI match. | Use Rematch AI or Return to Lobby instead. |
 | `OPPONENT_NOT_PRESENT` | Rematch accepted when opponent has left or disconnected. | Offer cancelled; return to lobby. |
 | `RATE_LIMIT_EXCEEDED` | Client exceeded per-connection message rate limit. | Throttle client-side message emissions. |
 

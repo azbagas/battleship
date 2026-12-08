@@ -43,6 +43,7 @@ type GameOverPayload struct {
 	WinnerPlayerID string `json:"winnerPlayerId"`
 	Reason         string `json:"reason"`
 	TotalShots     int    `json:"totalShots"`
+	DurationSec    int64  `json:"durationSec"`
 }
 
 // OpponentDisconnectedPayload notifies a player that their opponent lost connection.
@@ -60,5 +61,15 @@ type RematchOfferedPayload struct {
 
 // RematchCancelledPayload announces cancellation of a rematch offer.
 type RematchCancelledPayload struct {
+	Reason string `json:"reason"`
+}
+
+// RoomReturnRequestedPayload broadcasts that a player wants to return to the room.
+type RoomReturnRequestedPayload struct {
+	By string `json:"by"`
+}
+
+// RoomReturnCancelledPayload announces cancellation of a pending return-to-room request.
+type RoomReturnCancelledPayload struct {
 	Reason string `json:"reason"`
 }

@@ -28,6 +28,10 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 		m.mu.Unlock()
 
 	case PhaseReadyUp, PhasePlacement, PhaseBattle:
+		if room.Phase == PhaseReadyUp && (room.HostPendingGameOver || room.GuestPendingGameOver) {
+			_ = m.leaveReadyUpWithPendingGameOverLocked(room, playerID, true)
+			return
+		}
 		roomID := room.ID
 		deadline := m.clock.Now().Add(m.disconnectGrace)
 		var opponentID string
@@ -84,6 +88,7 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 			notifyOtherRematchCancelled = true
 		}
 
+		isAI := room.IsAI
 		roomDeleted := false
 		if !otherInRoom {
 			delete(m.rooms, room.ID)
@@ -100,7 +105,7 @@ func (m *LobbyManager) HandleDisconnect(playerID string) {
 			m.send(opponentID, "rematch.cancelled", RematchCancelledPayload{Reason: "disconnected"})
 		}
 
-		if roomDeleted {
+		if roomDeleted && !isAI {
 			m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
 		}
 
@@ -139,14 +144,28 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 		m.mu.Unlock()
 
 	case PhasePlacement, PhaseBattle:
+		room.stopMatchTimers()
+
+		if room.IsAI {
+			room.Phase = PhaseFinished
+			room.WinnerPlayerID = AIPlayerID
+			room.EndReason = endReasonDisconnectTimeout
+			room.EndedAt = m.clock.Now()
+			m.recordGameLocked(room)
+			delete(m.rooms, roomID)
+			_ = m.registry.ClearCurrentRoom(playerID)
+			m.mu.Unlock()
+
+			slog.Info("AI match ended via player disconnect timeout", "roomId", roomID, "playerId", playerID, "totalShots", len(room.ShotLog))
+			return
+		}
+
 		opponentID := room.GuestPlayerID
 		opponentRole := "guest"
 		if !isHost {
 			opponentID = room.HostPlayerID
 			opponentRole = "host"
 		}
-
-		room.stopMatchTimers()
 
 		opp, oppOk := m.registry.GetByID(opponentID)
 		oppDisconnected := !oppOk || opp.ConnectionState == StateDisconnected
@@ -156,6 +175,7 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			room.Phase = PhaseFinished
 			room.WinnerPlayerID = ""
 			room.EndReason = endReasonAbandoned
+			room.EndedAt = m.clock.Now()
 			slog.Info("match abandoned: both players disconnected when grace period expired", "roomId", roomID)
 			m.recordGameLocked(room)
 			delete(m.rooms, roomID)
@@ -171,12 +191,15 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 		room.Phase = PhaseFinished
 		room.WinnerPlayerID = opponentID
 		room.EndReason = endReasonDisconnectTimeout
+		room.EndedAt = m.clock.Now()
 		_ = m.registry.ClearCurrentRoom(playerID)
 		totalShots := len(room.ShotLog)
+		durationSec := room.matchDurationSec(room.EndedAt)
 		oppView := m.buildRoomStateViewLocked(room, opponentRole)
 
-		slog.Info("game over via disconnect timeout", "roomId", roomID, "winnerId", opponentID, "loserId", playerID, "totalShots", totalShots)
+		slog.Info("game over via disconnect timeout", "roomId", roomID, "winnerId", opponentID, "loserId", playerID, "totalShots", totalShots, "durationSec", durationSec)
 		m.recordGameLocked(room)
+		lobbyRoomView := m.buildLobbyRoomViewLocked(room)
 		totalRooms := m.activeRoomsCountLocked()
 		subscribers := m.subscriberListLocked()
 		m.mu.Unlock()
@@ -185,9 +208,10 @@ func (m *LobbyManager) expireDisconnectGrace(roomID string, playerID string, isH
 			WinnerPlayerID: opponentID,
 			Reason:         endReasonDisconnectTimeout,
 			TotalShots:     totalShots,
+			DurationSec:    durationSec,
 		})
 		m.send(opponentID, "room.state", oppView)
-		m.broadcastLobbyRemove(subscribers, roomID, totalRooms)
+		m.broadcastLobbyUpsert(subscribers, lobbyRoomView, totalRooms)
 
 	default:
 		m.mu.Unlock()
@@ -265,14 +289,23 @@ func (m *LobbyManager) HandleReconnect(playerID string) (*RoomStateView, error) 
 		role = "guest"
 	}
 
+	clearedPending := false
+	if room.Phase == PhaseReadyUp && ((role == "host" && room.HostPendingGameOver) || (role == "guest" && room.GuestPendingGameOver)) {
+		room.HostPendingGameOver = false
+		room.GuestPendingGameOver = false
+		clearedPending = true
+	}
+
 	stateView := m.buildRoomStateViewLocked(room, role)
 
 	var readyState *RoomReadyStateView
 	if room.Phase == PhaseReadyUp {
 		readyState = &RoomReadyStateView{
-			RoomID:     room.ID,
-			HostReady:  room.HostReady,
-			GuestReady: room.GuestReady,
+			RoomID:       room.ID,
+			HostReady:    room.HostReady,
+			GuestReady:   room.GuestReady,
+			HostWaiting:  room.HostPendingGameOver,
+			GuestWaiting: room.GuestPendingGameOver,
 		}
 	}
 	m.mu.Unlock()
@@ -282,6 +315,9 @@ func (m *LobbyManager) HandleReconnect(playerID string) (*RoomStateView, error) 
 	m.send(playerID, "room.state", stateView)
 	if readyState != nil {
 		m.send(playerID, "room.readyState", *readyState)
+		if clearedPending && opponentID != "" {
+			m.send(opponentID, "room.readyState", *readyState)
+		}
 	}
 
 	if opponentID != "" {

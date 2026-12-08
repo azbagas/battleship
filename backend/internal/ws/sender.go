@@ -15,8 +15,10 @@ const (
 )
 
 type outboundFrame struct {
-	msgType string
-	payload any
+	msgType     string
+	payload     any
+	closeAfter  bool
+	closeReason string
 }
 
 // wsSender serializes outgoing WebSocket writes for a single client connection.
@@ -68,6 +70,11 @@ func (s *wsSender) writeLoop(ctx context.Context) {
 				s.closeOnSlowOrBroken("write failed")
 				return
 			}
+			if frame.closeAfter {
+				s.closeOutbox()
+				_ = s.conn.Close(websocket.StatusNormalClosure, frame.closeReason)
+				return
+			}
 		}
 	}
 }
@@ -92,6 +99,39 @@ func (s *wsSender) closeOnSlowOrBroken(reason string) {
 func (s *wsSender) Stop() {
 	s.closeOutbox()
 	s.wg.Wait()
+}
+
+// SendAndClose transmits a final outbound frame and closes the WebSocket with StatusNormalClosure.
+func (s *wsSender) SendAndClose(msgType string, payload any, reason string) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("websocket sender closed")
+	}
+	if !s.async {
+		s.closed = true
+		defer s.mu.Unlock()
+		writeCtx, cancel := context.WithTimeout(s.ctx, defaultWriteTimeout)
+		defer cancel()
+		err := writeJSON(writeCtx, s.conn, OutboundMessage{
+			Type:    MessageType(msgType),
+			Payload: payload,
+		})
+		_ = s.conn.Close(websocket.StatusNormalClosure, reason)
+		return err
+	}
+
+	select {
+	case s.outbox <- outboundFrame{msgType: msgType, payload: payload, closeAfter: true, closeReason: reason}:
+		s.mu.Unlock()
+		return nil
+	default:
+		s.closed = true
+		close(s.outbox)
+		s.mu.Unlock()
+		_ = s.conn.Close(websocket.StatusNormalClosure, reason)
+		return errors.New("outbound buffer full")
+	}
 }
 
 // Send formats and transmits an outbound message envelope.

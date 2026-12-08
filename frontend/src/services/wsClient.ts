@@ -11,6 +11,7 @@ import {
 export interface ConnectOptions {
   displayName: string
   sessionToken?: string | null
+  resumeOnly?: boolean
   url?: string
 }
 
@@ -36,6 +37,8 @@ export class WebSocketClient {
   private reconnectAttempts = 0
   private isExplicitDisconnect = false
   private hasSessionConflict = false
+  private isSessionNotResumable = false
+  private isSessionIdleTimeout = false
 
   // Event listener registries
   private statusListeners = new Set<StatusListener>()
@@ -97,6 +100,7 @@ export class WebSocketClient {
       this.connectOptions &&
       this.connectOptions.displayName === options.displayName &&
       (this.connectOptions.sessionToken ?? null) === (options.sessionToken ?? null) &&
+      Boolean(this.connectOptions.resumeOnly) === Boolean(options.resumeOnly) &&
       (this.connectOptions.url ?? null) === (options.url ?? null)
     ) {
       return
@@ -107,6 +111,8 @@ export class WebSocketClient {
     this.connectOptions = { ...options }
     this.isExplicitDisconnect = false
     this.hasSessionConflict = false
+    this.isSessionNotResumable = false
+    this.isSessionIdleTimeout = false
     this.clearReconnectTimer()
 
     this.establishConnection()
@@ -182,6 +188,7 @@ export class WebSocketClient {
         ...(this.connectOptions.sessionToken
           ? { sessionToken: this.connectOptions.sessionToken }
           : {}),
+        ...(this.connectOptions.resumeOnly ? { resumeOnly: true } : {}),
       }
       const message: OutboundMessage<HelloPayload> = {
         type: 'hello',
@@ -207,7 +214,7 @@ export class WebSocketClient {
     }
 
     socket.onerror = () => {
-      if (this.ws !== socket) return
+      if (this.ws !== socket || this.isSessionNotResumable || this.isSessionIdleTimeout) return
       this.setStatus('error', 'Connection error')
     }
 
@@ -225,6 +232,11 @@ export class WebSocketClient {
         return
       }
 
+      if (this.isSessionNotResumable || this.isSessionIdleTimeout) {
+        this.setStatus('disconnected')
+        return
+      }
+
       // Normal closure or network interruption
       this.setStatus('disconnected', event.reason || 'Connection lost')
       this.scheduleReconnect()
@@ -236,8 +248,11 @@ export class WebSocketClient {
       const payload = msg.payload as HelloOKPayload
       this.setStatus('connected')
       // Update sessionToken in options for future reconnects if server issued a new one
-      if (this.connectOptions && payload.sessionToken) {
-        this.connectOptions.sessionToken = payload.sessionToken
+      if (this.connectOptions) {
+        this.connectOptions.resumeOnly = false
+        if (payload.sessionToken) {
+          this.connectOptions.sessionToken = payload.sessionToken
+        }
       }
       for (const listener of this.helloOKListeners) {
         try {
@@ -250,6 +265,10 @@ export class WebSocketClient {
       const errPayload = msg.payload as ErrorPayload
       if (errPayload.code === ErrorCode.SessionAlreadyActive) {
         this.hasSessionConflict = true
+      } else if (errPayload.code === ErrorCode.SessionNotResumable) {
+        this.isSessionNotResumable = true
+      } else if (errPayload.code === ErrorCode.SessionIdleTimeout) {
+        this.isSessionIdleTimeout = true
       }
       for (const listener of this.errorListeners) {
         try {
@@ -257,6 +276,10 @@ export class WebSocketClient {
         } catch (err) {
           console.error('Error in error listener:', err)
         }
+      }
+      if (this.isSessionNotResumable || this.isSessionIdleTimeout) {
+        this.closeCurrentWebSocket()
+        this.setStatus('disconnected')
       }
     }
 
@@ -274,7 +297,14 @@ export class WebSocketClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.isExplicitDisconnect || this.hasSessionConflict) return
+    if (
+      this.isExplicitDisconnect ||
+      this.hasSessionConflict ||
+      this.isSessionNotResumable ||
+      this.isSessionIdleTimeout
+    ) {
+      return
+    }
 
     this.clearReconnectTimer()
     const delay = Math.min(
@@ -285,7 +315,12 @@ export class WebSocketClient {
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      if (!this.isExplicitDisconnect && !this.hasSessionConflict) {
+      if (
+        !this.isExplicitDisconnect &&
+        !this.hasSessionConflict &&
+        !this.isSessionNotResumable &&
+        !this.isSessionIdleTimeout
+      ) {
         this.establishConnection()
       }
     }, delay)

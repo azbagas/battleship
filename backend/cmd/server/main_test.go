@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/azbagas/battleship/backend/internal/admin"
 	"github.com/azbagas/battleship/backend/internal/lobby"
 )
 
@@ -15,7 +18,7 @@ func TestHealthzEndpoint(t *testing.T) {
 
 	reg := lobby.NewSessionRegistry()
 	mgr := lobby.NewLobbyManager(reg)
-	handler := routes(reg, mgr, nil)
+	handler := routes(reg, mgr, nil, nil)
 	handler.ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusOK {
@@ -43,7 +46,7 @@ func TestHealthzMethodNotAllowed(t *testing.T) {
 
 	reg := lobby.NewSessionRegistry()
 	mgr := lobby.NewLobbyManager(reg)
-	handler := routes(reg, mgr, nil)
+	handler := routes(reg, mgr, nil, nil)
 	handler.ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusMethodNotAllowed {
@@ -57,7 +60,7 @@ func TestWSEndpoint_NonWebSocketRequest(t *testing.T) {
 
 	reg := lobby.NewSessionRegistry()
 	mgr := lobby.NewLobbyManager(reg)
-	handler := routes(reg, mgr, nil)
+	handler := routes(reg, mgr, nil, nil)
 	handler.ServeHTTP(rr, req)
 
 	// Since it's a plain GET request without WebSocket upgrade headers,
@@ -68,20 +71,10 @@ func TestWSEndpoint_NonWebSocketRequest(t *testing.T) {
 }
 
 func TestInitLogger(t *testing.T) {
-	// Test default setup
-	t.Setenv("LOG_LEVEL", "DEBUG")
-	t.Setenv("LOG_FORMAT", "json")
-	initLogger()
-
-	t.Setenv("LOG_LEVEL", "WARN")
-	t.Setenv("LOG_FORMAT", "text")
-	initLogger()
-
-	t.Setenv("LOG_LEVEL", "ERROR")
-	initLogger()
-
-	t.Setenv("LOG_LEVEL", "")
-	initLogger()
+	initLogger("DEBUG", "json")
+	initLogger("WARN", "text")
+	initLogger("ERROR", "")
+	initLogger("", "")
 }
 
 func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
@@ -94,14 +87,17 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("RATE_LIMIT_MESSAGES_PER_SEC", "")
 	t.Setenv("RATE_LIMIT_BURST", "")
 	t.Setenv("TRUST_PROXY", "")
+	t.Setenv("ADMIN_PASSWORD", "")
+	t.Setenv("ADMIN_COOKIE_SECRET", "")
+	t.Setenv("ADMIN_COOKIE_SECURE", "")
 
-	def := loadConfig()
+	def := loadConfigFromPaths()
 	if def.Port != "8080" || def.DBPath != "battleship.db" || def.RateLimit != 10.0 || def.RateBurst != 20.0 || def.TrustProxy {
 		t.Fatalf("unexpected defaults: %+v", def)
 	}
 
 	t.Setenv("SQLITE_PATH", "fallback.db")
-	if cfg := loadConfig(); cfg.DBPath != "fallback.db" {
+	if cfg := loadConfigFromPaths(); cfg.DBPath != "fallback.db" {
 		t.Fatalf("expected SQLITE_PATH fallback, got %q", cfg.DBPath)
 	}
 
@@ -114,7 +110,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("RATE_LIMIT_BURST", "30")
 	t.Setenv("TRUST_PROXY", "true")
 
-	ov := loadConfig()
+	ov := loadConfigFromPaths()
 	if ov.Port != "9090" || ov.DBPath != "custom.db" || ov.MaxPayloadBytes != 16384 || ov.MaxConnsPerIP != 25 || ov.RateLimit != 15 || ov.RateBurst != 30 || !ov.TrustProxy {
 		t.Fatalf("unexpected overrides: %+v", ov)
 	}
@@ -125,6 +121,60 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	opts := buildWSOptions(ov)
 	if len(opts) != 5 {
 		t.Fatalf("expected 5 ws options when all overrides active, got %d", len(opts))
+	}
+
+	t.Setenv("ADMIN_PASSWORD", "top-secret")
+	t.Setenv("ADMIN_COOKIE_SECRET", "cookie-secret")
+	t.Setenv("ADMIN_COOKIE_SECURE", "true")
+	adminCfg := buildAdminConfig(loadConfigFromPaths())
+	if adminCfg.Password != "top-secret" || adminCfg.CookieSecret != "cookie-secret" || !adminCfg.CookieSecure || !adminCfg.TrustProxy {
+		t.Fatalf("unexpected admin config: %+v", adminCfg)
+	}
+}
+
+func TestAdminRouteWiring(t *testing.T) {
+	reg := lobby.NewSessionRegistry()
+	mgr := lobby.NewLobbyManager(reg)
+	adminH := admin.NewHandler(nil, admin.Config{Password: "pw"})
+	handler := routes(reg, mgr, nil, adminH)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/me", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on wired /api/admin/me, got %d", rr.Code)
+	}
+}
+
+func TestLoadConfig_DotEnvFileAndEnvPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	content := "# comment\nPORT=7070\nADMIN_PASSWORD=file-secret\nADMIN_COOKIE_SECRET=\"cookie secret\"\nTRUST_PROXY=true\n"
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write temp .env: %v", err)
+	}
+
+	// OS env var overrides .env file value; unset vars fall back to .env file.
+	t.Setenv("PORT", "9191")
+	t.Setenv("ADMIN_PASSWORD", "")
+	_ = os.Unsetenv("ADMIN_PASSWORD")
+	t.Setenv("ADMIN_COOKIE_SECRET", "")
+	_ = os.Unsetenv("ADMIN_COOKIE_SECRET")
+	t.Setenv("TRUST_PROXY", "")
+	_ = os.Unsetenv("TRUST_PROXY")
+
+	cfg := loadConfigFromPaths(dir)
+	if cfg.Port != "9191" {
+		t.Errorf("expected OS env PORT=9191 to override .env, got %q", cfg.Port)
+	}
+	if cfg.AdminPassword != "file-secret" {
+		t.Errorf("expected ADMIN_PASSWORD from .env, got %q", cfg.AdminPassword)
+	}
+	if cfg.AdminCookieSecret != "cookie secret" {
+		t.Errorf("expected ADMIN_COOKIE_SECRET from .env, got %q", cfg.AdminCookieSecret)
+	}
+	if !cfg.TrustProxy {
+		t.Errorf("expected TRUST_PROXY=true from .env")
 	}
 }
 

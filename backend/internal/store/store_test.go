@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -90,8 +91,25 @@ func TestSQLiteStore_SchemaAndCRUD(t *testing.T) {
 				EndReason:   "abandoned",
 				TotalShots:  6,
 				ShotLog:     `[]`,
+				IsAI:        false,
 			},
 			wantWinner: nil,
+		},
+		{
+			name: "ai match all_sunk human win",
+			record: &GameRecord{
+				ID:          "game-ai-005",
+				StartedAt:   now.Add(-6 * time.Minute),
+				EndedAt:     now,
+				Player1Name: "Solo Commander",
+				Player2Name: "AI Opponent",
+				WinnerSlot:  &slot1,
+				EndReason:   "all_sunk",
+				TotalShots:  41,
+				ShotLog:     `[{"shooterId":"p1","cell":{"x":0,"y":0},"result":"hit","auto":false}]`,
+				IsAI:        true,
+			},
+			wantWinner: &slot1,
 		},
 	}
 
@@ -124,6 +142,9 @@ func TestSQLiteStore_SchemaAndCRUD(t *testing.T) {
 			if retrieved.ShotLog != tc.record.ShotLog {
 				t.Errorf("expected ShotLog %q, got %q", tc.record.ShotLog, retrieved.ShotLog)
 			}
+			if retrieved.IsAI != tc.record.IsAI {
+				t.Errorf("expected IsAI %v, got %v", tc.record.IsAI, retrieved.IsAI)
+			}
 
 			if tc.wantWinner == nil {
 				if retrieved.WinnerSlot != nil {
@@ -150,6 +171,75 @@ func TestSQLiteStore_SchemaAndCRUD(t *testing.T) {
 	dupRecord := testCases[0].record
 	if err := store.SaveGame(ctx, dupRecord); err == nil {
 		t.Errorf("expected error on duplicate primary key insertion, got nil")
+	}
+}
+
+func TestSQLiteStore_MigratesLegacySchemaWithoutIsAI(t *testing.T) {
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "legacy_battleship.db")
+
+	legacyDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy sqlite db: %v", err)
+	}
+	_, err = legacyDB.Exec(`
+		CREATE TABLE games (
+			id TEXT PRIMARY KEY,
+			started_at TIMESTAMP NOT NULL,
+			ended_at TIMESTAMP NOT NULL,
+			player1_name TEXT NOT NULL,
+			player2_name TEXT NOT NULL,
+			winner_slot INTEGER,
+			end_reason TEXT NOT NULL,
+			total_shots INTEGER NOT NULL,
+			shot_log TEXT NOT NULL
+		);
+		INSERT INTO games (id, started_at, ended_at, player1_name, player2_name, winner_slot, end_reason, total_shots, shot_log)
+		VALUES ('legacy-1', '2026-11-10T10:00:00Z', '2026-11-10T10:05:00Z', 'Alice', 'Bob', 1, 'all_sunk', 25, '[]');
+	`)
+	if err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	_ = legacyDB.Close()
+
+	s, err := New(dbPath)
+	if err != nil {
+		t.Fatalf("New on legacy db failed: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+
+	ctx := context.Background()
+	legacyRec, err := s.GetGame(ctx, "legacy-1")
+	if err != nil {
+		t.Fatalf("GetGame on migrated legacy row failed: %v", err)
+	}
+	if legacyRec.IsAI {
+		t.Errorf("expected legacy row IsAI=false, got true")
+	}
+
+	slot1 := 1
+	now := time.Now().Truncate(time.Second)
+	if err := s.SaveGame(ctx, &GameRecord{
+		ID:          "post-migration-ai",
+		StartedAt:   now.Add(-time.Minute),
+		EndedAt:     now,
+		Player1Name: "Alice",
+		Player2Name: "AI Opponent",
+		WinnerSlot:  &slot1,
+		EndReason:   "all_sunk",
+		TotalShots:  19,
+		ShotLog:     "[]",
+		IsAI:        true,
+	}); err != nil {
+		t.Fatalf("SaveGame after migration failed: %v", err)
+	}
+
+	aiRec, err := s.GetGame(ctx, "post-migration-ai")
+	if err != nil {
+		t.Fatalf("GetGame on post-migration ai row failed: %v", err)
+	}
+	if !aiRec.IsAI {
+		t.Errorf("expected post-migration row IsAI=true, got false")
 	}
 }
 

@@ -1,5 +1,5 @@
-const KEY_SESSION_TOKEN = 'battleship.sessionToken'
-const KEY_DISPLAY_NAME = 'battleship.displayName'
+export const KEY_SESSION_TOKEN = 'battleship.sessionToken'
+export const KEY_DISPLAY_NAME = 'battleship.displayName'
 
 export interface StoredSession {
   sessionToken: string | null

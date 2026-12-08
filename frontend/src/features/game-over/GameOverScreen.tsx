@@ -3,6 +3,7 @@ import { useLobby } from '../../context/LobbyContext'
 import { useSession } from '../../context/SessionContext'
 import { ConnectionBadge } from '../../components/ConnectionBadge'
 import { getRoomParticipants } from '../../utils/roomParticipants'
+import { formatMatchDuration } from '../../utils/formatDuration'
 
 export const GameOverScreen: React.FC = () => {
   const {
@@ -18,6 +19,10 @@ export const GameOverScreen: React.FC = () => {
     declineRematch,
     leaveRoom,
     isLeavingRoom,
+    returnToRoom,
+    isReturningToRoom,
+    returnToRoomStatus,
+    returnToRoomCancelReason,
   } = useLobby()
   const { player, connectionStatus, isSessionConflict } = useSession()
 
@@ -31,8 +36,11 @@ export const GameOverScreen: React.FC = () => {
   const isWinner = !isAbandoned && winnerPlayerId === player?.playerId
   const winnerName = isAbandoned ? 'None (Abandoned)' : isWinner ? playerName : opponentName
   const totalShots = gameOverResult?.totalShots ?? 0
+  const durationSec = gameOverResult?.durationSec ?? activeRoom?.durationSec
+  const hasDuration = typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec >= 0
 
   const isNormalEnd = gameOverReason === 'all_sunk'
+  const isAIMatch = Boolean(activeRoom?.isAi)
 
   return (
     <div
@@ -146,10 +154,53 @@ export const GameOverScreen: React.FC = () => {
               {opponentSunkShips.length}/5 Sunk
             </span>
           </div>
+          {hasDuration && (
+            <div
+              className={`${
+                totalShots > 0
+                  ? 'p-3 rounded-lg bg-slate-950/70 border border-slate-800'
+                  : 'col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center'
+              }`}
+            >
+              <span
+                className={`text-slate-400 text-[10px] uppercase ${
+                  totalShots > 0 ? 'block' : ''
+                }`}
+              >
+                Playtime
+              </span>
+              <span
+                data-testid="gameover-playtime"
+                className={`text-cyan-400 font-bold tabular-nums ${
+                  totalShots > 0 ? 'text-sm block mt-0.5' : ''
+                }`}
+              >
+                {formatMatchDuration(durationSec)}
+              </span>
+            </div>
+          )}
           {totalShots > 0 && (
-            <div className="col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center">
-              <span className="text-slate-400 text-[10px] uppercase">Total Salvos Fired</span>
-              <span className="text-cyan-400 font-bold">{totalShots}</span>
+            <div
+              className={`${
+                hasDuration
+                  ? 'p-3 rounded-lg bg-slate-950/70 border border-slate-800'
+                  : 'col-span-2 p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex justify-between items-center'
+              }`}
+            >
+              <span
+                className={`text-slate-400 text-[10px] uppercase ${
+                  hasDuration ? 'block' : ''
+                }`}
+              >
+                Total Salvos Fired
+              </span>
+              <span
+                className={`text-cyan-400 font-bold tabular-nums ${
+                  hasDuration ? 'text-sm block mt-0.5' : ''
+                }`}
+              >
+                {totalShots}
+              </span>
             </div>
           )}
         </div>
@@ -164,7 +215,9 @@ export const GameOverScreen: React.FC = () => {
               <span className="text-slate-400 uppercase tracking-wider font-bold">
                 Combat Rematch
               </span>
-              <span className="text-[10px] text-cyan-400">Mutual Acceptance Required</span>
+              <span className="text-[10px] text-cyan-400">
+                {isAIMatch ? 'Instant Solo Restart' : 'Mutual Acceptance Required'}
+              </span>
             </div>
 
             {rematchStatus === 'idle' && (
@@ -173,7 +226,7 @@ export const GameOverScreen: React.FC = () => {
                 onClick={acceptRematch}
                 className="w-full py-3 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white font-mono font-bold uppercase tracking-wider text-sm shadow-lg shadow-cyan-950/40 transition-all focus:outline-none focus:ring-2 focus:ring-cyan-400"
               >
-                Request Rematch
+                {isAIMatch ? 'Rematch AI' : 'Request Rematch'}
               </button>
             )}
 
@@ -220,16 +273,58 @@ export const GameOverScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Back to Lobby Action */}
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={leaveRoom}
-            disabled={isLeavingRoom}
-            className="w-full py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-slate-700 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
-          >
-            {isLeavingRoom ? 'Returning to Lobby...' : 'Return to Lobby'}
-          </button>
+        {/* Post-Game Navigation Actions */}
+        <div className="pt-2 space-y-3">
+          {!isAIMatch && returnToRoomStatus === 'requested_by_me' && (
+            <div
+              aria-live="polite"
+              className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/40 flex items-center justify-center gap-2.5 text-cyan-300 font-mono text-xs"
+            >
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
+              <span>Waiting for {opponentName} to return to room...</span>
+            </div>
+          )}
+
+          {!isAIMatch && returnToRoomStatus === 'requested_by_opponent' && (
+            <div
+              aria-live="polite"
+              className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 font-mono text-xs font-bold"
+            >
+              {opponentName} returned to the room.
+            </div>
+          )}
+
+          {!isAIMatch && returnToRoomStatus === 'cancelled' && (
+            <div
+              aria-live="polite"
+              className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 font-mono text-xs"
+            >
+              {returnToRoomCancelReason === 'disconnected'
+                ? 'Opponent disconnected from the room. Click Return to Room to reopen in lobby.'
+                : 'Opponent left the room. Click Return to Room to reopen in lobby.'}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            {!isAIMatch && returnToRoomStatus !== 'requested_by_me' && (
+              <button
+                type="button"
+                onClick={returnToRoom}
+                disabled={isLeavingRoom || isReturningToRoom}
+                className="flex-1 py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-cyan-950/60 hover:border-cyan-500/60 active:bg-slate-900 text-cyan-200 font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-cyan-700/50 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+              >
+                {isReturningToRoom ? 'Returning to Room...' : 'Return to Room'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={leaveRoom}
+              disabled={isLeavingRoom || isReturningToRoom}
+              className="flex-1 py-3.5 px-6 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-white font-mono font-bold tracking-wider uppercase text-sm sm:text-base border border-slate-700 shadow-md transition-all duration-150 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              {isLeavingRoom ? 'Returning to Lobby...' : 'Return to Lobby'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

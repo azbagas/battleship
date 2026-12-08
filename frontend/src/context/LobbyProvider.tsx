@@ -17,6 +17,8 @@ import {
   RematchCancelledPayload,
   RematchOfferedPayload,
   RoomReadyStatePayload,
+  RoomReturnCancelledPayload,
+  RoomReturnRequestedPayload,
   RoomStatePayload,
   ShotResult,
   SunkShipInfo,
@@ -33,10 +35,15 @@ export interface LobbyProviderProps {
   client?: WebSocketClient
 }
 
-function sortRoomsOldestFirst(rooms: WaitingRoomView[]): WaitingRoomView[] {
-  return [...rooms].sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  )
+function sortLobbyRooms(rooms: WaitingRoomView[]): WaitingRoomView[] {
+  return [...rooms].sort((a, b) => {
+    const aOpen = (a.phase ?? 'waiting') === 'waiting'
+    const bOpen = (b.phase ?? 'waiting') === 'waiting'
+    if (aOpen !== bOpen) {
+      return aOpen ? -1 : 1
+    }
+    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  })
 }
 
 export const LobbyProvider: React.FC<LobbyProviderProps> = ({
@@ -49,8 +56,10 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   const [rooms, setRooms] = useState<WaitingRoomView[]>([])
   const [totalRooms, setTotalRooms] = useState<number>(0)
   const [maxRooms, setMaxRooms] = useState<number>(10)
+  const [onlinePlayers, setOnlinePlayers] = useState<number>(0)
   const [activeRoom, setActiveRoom] = useState<RoomStatePayload | null>(null)
   const [isCreating, setIsCreating] = useState<boolean>(false)
+  const [isCreatingAI, setIsCreatingAI] = useState<boolean>(false)
   const [joiningRoomId, setJoiningRoomId] = useState<string | null>(null)
   const [isCancelling, setIsCancelling] = useState<boolean>(false)
   const [lobbyError, setLobbyError] = useState<string | null>(null)
@@ -59,6 +68,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   const [readyState, setReadyState] = useState<ReadyState | null>(null)
   const [isTogglingReady, setIsTogglingReady] = useState<boolean>(false)
   const [isLeavingRoom, setIsLeavingRoom] = useState<boolean>(false)
+  const [isReturningToRoom, setIsReturningToRoom] = useState<boolean>(false)
 
   // Placement phase states
   const [isFleetConfirmed, setIsFleetConfirmed] = useState<boolean>(false)
@@ -89,6 +99,17 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
   const resetRematchState = useCallback(() => {
     setRematchStatus('idle')
     setRematchCancelReason(null)
+  }, [])
+
+  // Post-game return-to-room states
+  const [returnToRoomStatus, setReturnToRoomStatus] = useState<
+    'idle' | 'requested_by_me' | 'requested_by_opponent' | 'cancelled'
+  >('idle')
+  const [returnToRoomCancelReason, setReturnToRoomCancelReason] = useState<string | null>(null)
+
+  const resetReturnToRoomState = useCallback(() => {
+    setReturnToRoomStatus('idle')
+    setReturnToRoomCancelReason(null)
   }, [])
 
   const isMyTurn = Boolean(
@@ -124,7 +145,12 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
         setOpponentDisconnectDeadline(null)
       }
       if (typeof state.hostReady === 'boolean' && typeof state.guestReady === 'boolean') {
-        setReadyState({ hostReady: state.hostReady, guestReady: state.guestReady })
+        setReadyState({
+          hostReady: state.hostReady,
+          guestReady: state.guestReady,
+          ...(state.hostWaiting ? { hostWaiting: true } : {}),
+          ...(state.guestWaiting ? { guestWaiting: true } : {}),
+        })
       }
       if (state.placementDeadline) {
         setPlacementDeadline(state.placementDeadline)
@@ -150,6 +176,8 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
           winnerPlayerId: state.winnerPlayerId!,
           reason: state.endReason || 'all_sunk',
           totalShots: shotCount > 0 ? shotCount : (prev?.totalShots ?? 0),
+          durationSec:
+            typeof state.durationSec === 'number' ? state.durationSec : prev?.durationSec,
         }))
       }
       if (Array.isArray(state.shotLog) && state.shotLog.length > 0) {
@@ -180,6 +208,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
               : 'offered_by_opponent',
           )
         }
+        if (state.returnToRoomRequestedBy) {
+          setReturnToRoomStatus(
+            state.returnToRoomRequestedBy === currentPlayerId
+              ? 'requested_by_me'
+              : 'requested_by_opponent',
+          )
+        }
       }
     },
     [],
@@ -190,6 +225,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     if (!session.player) {
       setRooms([])
       setTotalRooms(0)
+      setOnlinePlayers(0)
       setActiveRoom(null)
       setIsCreating(false)
       setJoiningRoomId(null)
@@ -198,15 +234,24 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       setReadyState(null)
       setIsTogglingReady(false)
       setIsLeavingRoom(false)
+      setIsReturningToRoom(false)
       resetPlacementState()
       resetBattleState()
       resetRematchState()
+      resetReturnToRoomState()
     }
-  }, [session.player, resetPlacementState, resetBattleState, resetRematchState])
+  }, [
+    session.player,
+    resetPlacementState,
+    resetBattleState,
+    resetRematchState,
+    resetReturnToRoomState,
+  ])
 
   // Wire WebSocket message listeners
   useEffect(() => {
     const unsubHelloOK = client.onHelloOK((payload: HelloOKPayload) => {
+      setLobbyError(null)
       if (payload.restoredState && typeof payload.restoredState === 'object') {
         const state = payload.restoredState as Partial<RoomStatePayload>
         if (state.roomId && state.phase) {
@@ -232,10 +277,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     const unsubSnapshot = client.onMessage<LobbySnapshotPayload>('lobby.snapshot', (payload) => {
       if (!payload) return
       const rawRooms = Array.isArray(payload.rooms) ? payload.rooms : []
-      setRooms(sortRoomsOldestFirst(rawRooms))
+      setRooms(sortLobbyRooms(rawRooms))
       setTotalRooms(payload.totalRooms ?? rawRooms.length)
       if (typeof payload.maxRooms === 'number') {
         setMaxRooms(payload.maxRooms)
+      }
+      if (typeof payload.onlinePlayers === 'number') {
+        setOnlinePlayers(payload.onlinePlayers)
       }
 
       // If in lobby snapshot, player is browsing the public lobby
@@ -243,11 +291,13 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       setReadyState(null)
       setIsCancelling(false)
       setIsLeavingRoom(false)
+      setIsReturningToRoom(false)
       setIsTogglingReady(false)
       resetPlacementState()
       setOpponentDisconnectDeadline(null)
       resetBattleState()
       resetRematchState()
+      resetReturnToRoomState()
     })
 
     const unsubUpdate = client.onMessage<LobbyUpdatePayload>('lobby.update', (payload) => {
@@ -260,7 +310,7 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
           if (idx >= 0) {
             next[idx] = payload.room!
           }
-          return sortRoomsOldestFirst(next)
+          return sortLobbyRooms(next)
         })
       } else if (payload.action === 'remove' && payload.roomId) {
         setRooms((prev) => prev.filter((r) => r.id !== payload.roomId))
@@ -272,26 +322,45 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       if (typeof payload.maxRooms === 'number') {
         setMaxRooms(payload.maxRooms)
       }
+      if (typeof payload.onlinePlayers === 'number') {
+        setOnlinePlayers(payload.onlinePlayers)
+      }
     })
 
     const unsubRoomState = client.onMessage<RoomStatePayload>('room.state', (payload) => {
       if (!payload || !payload.roomId) return
       setActiveRoom(payload)
-      if (payload.phase === 'placement') {
-        setGameOverResult(null)
+      if (
+        payload.phase === 'waiting' ||
+        payload.phase === 'ready-up' ||
+        payload.phase === 'placement'
+      ) {
+        if (payload.phase === 'waiting') {
+          setReadyState(null)
+        }
+        setIsTogglingReady(false)
+        resetPlacementState()
         resetBattleState()
         resetRematchState()
+        resetReturnToRoomState()
       }
       hydrateFromRoomState(payload, session.player?.playerId)
       setIsCreating(false)
+      setIsCreatingAI(false)
       setJoiningRoomId(null)
       setIsLeavingRoom(false)
+      setIsReturningToRoom(false)
       setLobbyError(null)
     })
 
     const unsubReadyState = client.onMessage<RoomReadyStatePayload>('room.readyState', (payload) => {
       if (!payload || !payload.roomId) return
-      setReadyState({ hostReady: payload.hostReady, guestReady: payload.guestReady })
+      setReadyState({
+        hostReady: payload.hostReady,
+        guestReady: payload.guestReady,
+        ...(payload.hostWaiting ? { hostWaiting: true } : {}),
+        ...(payload.guestWaiting ? { guestWaiting: true } : {}),
+      })
       setIsTogglingReady(false)
     })
 
@@ -407,12 +476,46 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       },
     )
 
+    const unsubRoomReturnRequested = client.onMessage<RoomReturnRequestedPayload>(
+      'room.returnRequested',
+      (payload) => {
+        if (!payload) return
+        setIsReturningToRoom(false)
+        setReturnToRoomCancelReason(null)
+        if (payload.by === session.player?.playerId) {
+          setReturnToRoomStatus('requested_by_me')
+        } else {
+          setReturnToRoomStatus('requested_by_opponent')
+        }
+      },
+    )
+
+    const unsubRoomReturnCancelled = client.onMessage<RoomReturnCancelledPayload>(
+      'room.returnCancelled',
+      (payload) => {
+        setIsReturningToRoom(false)
+        setReturnToRoomStatus('cancelled')
+        setReturnToRoomCancelReason(payload?.reason || 'left')
+      },
+    )
+
     const unsubError = client.onError((err: ErrorPayload) => {
       setIsCreating(false)
+      setIsCreatingAI(false)
       setJoiningRoomId(null)
       setIsCancelling(false)
       setIsTogglingReady(false)
       setIsLeavingRoom(false)
+      setIsReturningToRoom(false)
+      if (
+        err.code === ErrorCode.SessionAlreadyActive ||
+        err.code === ErrorCode.SessionNotResumable ||
+        err.code === ErrorCode.SessionIdleTimeout ||
+        err.code === ErrorCode.InvalidHandshake ||
+        err.code === ErrorCode.InvalidName
+      ) {
+        return
+      }
       if (err.code === ErrorCode.OpponentNotPresent) {
         setRematchStatus('cancelled')
         setRematchCancelReason((prev) => prev || 'left')
@@ -436,9 +539,19 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       unsubOpponentReconnected()
       unsubRematchOffered()
       unsubRematchCancelled()
+      unsubRoomReturnRequested()
+      unsubRoomReturnCancelled()
       unsubError()
     }
-  }, [client, session.player, hydrateFromRoomState, resetPlacementState, resetBattleState, resetRematchState])
+  }, [
+    client,
+    session.player,
+    hydrateFromRoomState,
+    resetPlacementState,
+    resetBattleState,
+    resetRematchState,
+    resetReturnToRoomState,
+  ])
 
   const isRoomCapReached = totalRooms >= maxRooms
 
@@ -446,6 +559,12 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     setIsCreating(true)
     setLobbyError(null)
     client.send('lobby.create', {})
+  }, [client])
+
+  const createAIRoom = useCallback(() => {
+    setIsCreatingAI(true)
+    setLobbyError(null)
+    client.send('lobby.createAI', {})
   }, [client])
 
   const joinRoom = useCallback(
@@ -500,6 +619,12 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
     }
   }, [activeRoom, client])
 
+  const returnToRoom = useCallback(() => {
+    setIsReturningToRoom(true)
+    setLobbyError(null)
+    client.send('room.return', {})
+  }, [client])
+
   const submitFleet = useCallback(
     (ships: PlacedShip[]) => {
       if (!activeRoom || activeRoom.phase !== 'placement') return
@@ -541,21 +666,26 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       rooms,
       totalRooms,
       maxRooms,
+      onlinePlayers,
       activeRoom,
       isCreating,
+      isCreatingAI,
       joiningRoomId,
       isCancelling,
       lobbyError,
       isRoomCapReached,
       createRoom,
+      createAIRoom,
       joinRoom,
       cancelRoom,
       clearLobbyError,
       readyState,
       isTogglingReady,
       isLeavingRoom,
+      isReturningToRoom,
       toggleReady,
       leaveRoom,
+      returnToRoom,
       isFleetConfirmed,
       isOpponentConfirmed,
       ownFleet,
@@ -580,26 +710,33 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       rematchCancelReason,
       acceptRematch,
       declineRematch,
+      returnToRoomStatus,
+      returnToRoomCancelReason,
     }),
     [
       rooms,
       totalRooms,
       maxRooms,
+      onlinePlayers,
       activeRoom,
       isCreating,
+      isCreatingAI,
       joiningRoomId,
       isCancelling,
       lobbyError,
       isRoomCapReached,
       createRoom,
+      createAIRoom,
       joinRoom,
       cancelRoom,
       clearLobbyError,
       readyState,
       isTogglingReady,
       isLeavingRoom,
+      isReturningToRoom,
       toggleReady,
       leaveRoom,
+      returnToRoom,
       isFleetConfirmed,
       isOpponentConfirmed,
       ownFleet,
@@ -624,6 +761,8 @@ export const LobbyProvider: React.FC<LobbyProviderProps> = ({
       rematchCancelReason,
       acceptRematch,
       declineRematch,
+      returnToRoomStatus,
+      returnToRoomCancelReason,
     ],
   )
 

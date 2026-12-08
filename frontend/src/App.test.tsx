@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import App from './App'
-import { sessionStore } from './services/storage'
+import { KEY_SESSION_TOKEN, sessionStore } from './services/storage'
 import { ErrorCode, RoomStatePayload, WaitingRoomView } from './types/protocol'
 
 class MockWebSocket {
@@ -74,7 +74,7 @@ describe('App & Session Lifecycle', () => {
 
     // Verify initial home screen
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Battleship')
-    const input = screen.getByLabelText(/Callsign \/ Display Name/i)
+    const input = screen.getByLabelText(/^Display Name$/i)
 
     fireEvent.change(input, { target: { value: 'Admiral Yi' } })
     fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
@@ -104,14 +104,27 @@ describe('App & Session Lifecycle', () => {
       rooms: [],
       totalRooms: 0,
       maxRooms: 10,
+      onlinePlayers: 1,
     })
 
     // Player is now in the Lobby screen
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
       expect(screen.getByText('Admiral Yi')).toBeInTheDocument()
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByTestId('online-player-count')).toHaveTextContent('1')
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /Create Game/i })).toBeInTheDocument()
+    })
+
+    ws.receive('lobby.update', {
+      action: 'presence',
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 3,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('online-player-count')).toHaveTextContent('3')
     })
 
     // Verify localStorage was updated
@@ -120,7 +133,7 @@ describe('App & Session Lifecycle', () => {
     expect(saved.sessionToken).toBe('token-yi-secret')
   })
 
-  it('automatically restores session from localStorage across page refresh into Lobby', async () => {
+  it('returns to HomeScreen with saved display name when stored session has no active room', async () => {
     sessionStore.saveSession('saved-token-999', 'Commander Spock')
 
     render(<App />)
@@ -138,32 +151,62 @@ describe('App & Session Lifecycle', () => {
     expect(helloSent.type).toBe('hello')
     expect(helloSent.payload.name).toBe('Commander Spock')
     expect(helloSent.payload.sessionToken).toBe('saved-token-999')
+    expect(helloSent.payload.resumeOnly).toBe(true)
 
-    // Server restores into lobby with 1 existing waiting room
-    const waitingRoom: WaitingRoomView = {
-      id: 'r_existing',
-      hostName: 'Captain Kirk',
-      createdAt: new Date().toISOString(),
-    }
+    // Server declines resume-only handshake because player is not in an active room
+    ws.receive('error', {
+      code: ErrorCode.SessionNotResumable,
+      message: 'No active room session to resume',
+    })
+    ws.close()
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Commander Spock')
+    })
+    expect(sessionStore.loadSession().sessionToken).toBeNull()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('returns player to HomeScreen with inactivity notice on SESSION_IDLE_TIMEOUT', async () => {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/^Display Name$/i), { target: { value: 'Captain Idle' } })
+    fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
 
     ws.receive('hello.ok', {
-      playerId: 'spock-id-77',
-      sessionToken: 'saved-token-999',
-      displayName: 'Commander Spock',
+      playerId: 'p_idle',
+      sessionToken: 'tok_idle_1',
+      displayName: 'Captain Idle',
       restoredState: null,
     })
     ws.receive('lobby.snapshot', {
-      rooms: [waitingRoom],
-      totalRooms: 1,
+      rooms: [],
+      totalRooms: 0,
       maxRooms: 10,
+      onlinePlayers: 1,
     })
 
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
-      expect(screen.getByText('Commander Spock')).toBeInTheDocument()
-      expect(screen.getByText('Captain Kirk')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Join' })).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
     })
+
+    ws.receive('error', {
+      code: ErrorCode.SessionIdleTimeout,
+      message: 'Signed out due to inactivity.',
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(screen.getByText('Signed out due to inactivity.')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Captain Idle')
+    })
+    expect(sessionStore.loadSession().sessionToken).toBeNull()
   })
 
   it('handles SESSION_ALREADY_ACTIVE by displaying warning and allowing fresh session', async () => {
@@ -194,7 +237,137 @@ describe('App & Session Lifecycle', () => {
     fireEvent.click(freshBtn)
 
     expect(sessionStore.loadSession().sessionToken).toBeNull()
-    expect(screen.getByLabelText(/Callsign \/ Display Name/i)).toHaveValue('Captain Kirk')
+    expect(screen.getByLabelText(/^Display Name$/i)).toHaveValue('Captain Kirk')
+
+    // Start a fresh session and enter the lobby: no stale conflict alert should appear
+    fireEvent.click(screen.getByRole('button', { name: /Play Battleship/i }))
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(2)
+    })
+
+    const freshWs = MockWebSocket.instances[1]
+    await waitFor(() => {
+      expect(freshWs.sentMessages.length).toBe(1)
+    })
+
+    freshWs.receive('hello.ok', {
+      playerId: 'kirk-fresh-id',
+      sessionToken: 'fresh-token-123',
+      displayName: 'Captain Kirk',
+      restoredState: null,
+    })
+    freshWs.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+    expect(
+      screen.queryByText(/Session is already active in another connection/i),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('automatically logs out an active tab when another tab clears the session token', async () => {
+    sessionStore.saveSession('token-tab-1', 'Admiral Yi')
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
+
+    ws.receive('hello.ok', {
+      playerId: 'p_tab1',
+      sessionToken: 'token-tab-1',
+      displayName: 'Admiral Yi',
+      restoredState: null,
+    })
+    ws.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+
+    // Simulate Tab 2 clicking "Start Fresh Session" (removes sessionToken from localStorage)
+    act(() => {
+      localStorage.removeItem(KEY_SESSION_TOKEN)
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: KEY_SESSION_TOKEN,
+          oldValue: 'token-tab-1',
+          newValue: null,
+        }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(
+        screen.getByText(/Signed out because a new session was started in another tab/i),
+      ).toBeInTheDocument()
+    })
+    expect(ws.readyState).toBe(MockWebSocket.CLOSED)
+  })
+
+  it('automatically logs out an active tab when another tab replaces the session token without clearing the new token', async () => {
+    sessionStore.saveSession('token-tab-1', 'Admiral Yi')
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(MockWebSocket.instances.length).toBe(1)
+    })
+    const ws = MockWebSocket.instances[0]
+
+    ws.receive('hello.ok', {
+      playerId: 'p_tab1',
+      sessionToken: 'token-tab-1',
+      displayName: 'Admiral Yi',
+      restoredState: null,
+    })
+    ws.receive('lobby.snapshot', {
+      rooms: [],
+      totalRooms: 0,
+      maxRooms: 10,
+      onlinePlayers: 1,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+    })
+
+    // Simulate Tab 2 saving a new session token
+    act(() => {
+      localStorage.setItem(KEY_SESSION_TOKEN, 'token-tab-2')
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: KEY_SESSION_TOKEN,
+          oldValue: 'token-tab-1',
+          newValue: 'token-tab-2',
+        }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('home-card')).toBeInTheDocument()
+      expect(
+        screen.getByText(/Signed out because a new session was started in another tab/i),
+      ).toBeInTheDocument()
+    })
+    expect(ws.readyState).toBe(MockWebSocket.CLOSED)
+    expect(sessionStore.loadSession().sessionToken).toBe('token-tab-2')
   })
 
   it('allows host to create a room, see the Host Waiting Room UI, and cancel it', async () => {
@@ -263,8 +436,8 @@ describe('App & Session Lifecycle', () => {
 
     // Returned back to LobbyScreen
     await waitFor(() => {
-      expect(screen.getByText('Public Battle Lobby')).toBeInTheDocument()
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByTestId('lobby-card')).toBeInTheDocument()
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
     })
   })
 
@@ -288,7 +461,7 @@ describe('App & Session Lifecycle', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText('No Active Waiting Rooms')).toBeInTheDocument()
+      expect(screen.getByText('No Active Rooms')).toBeInTheDocument()
     })
 
     // Another player creates a room -> lobby.update broadcast arrives
