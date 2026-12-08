@@ -4,7 +4,7 @@
      Tag tasks with feature IDs. Each task has a "Done when" line. -->
 
 ## Current focus
-In progress: none (GitHub Actions CI/CD pipeline complete)
+In progress: none (v1.1.0 release prepared on `dev`)
 
 Blocked: nothing
 
@@ -13,10 +13,6 @@ Known issues: none
 Next up: none
 
 <!-- Update this block at the end of every session. If it passes ~15 lines, move it to STATUS.md. -->
-
-## v1.2
-- [x] **F-11 Owner Analytics Dashboard**: Password-protected `/admin` route and `/api/admin/*` endpoints backed by SQLite `games` analytics (`24h`/`7d`/`30d`/`all` & `all`/`pvp`/`ai` filters, KPI cards, Recharts volume & outcome charts, paginated recent matches table). Done when backend tests/lint/build and frontend tests/lint/build pass.
-- [x] **Ops-01 GitHub Actions CI/CD**: Reusable CI workflow (backend `golangci-lint` v2 + `go test -race` + build, frontend lint/test/build, Playwright E2E, Docker build check) and CD workflow (GHCR `linux/amd64` SHA-tagged builds, SSH deploy to VPS via `docker-compose.prod.yml` + `deploy/deploy.sh`, `/healthz` smoke checks, automatic rollback on failure, 7-day image prune, manual `workflow_dispatch` rollback). Done when tests, lint, build, Compose config, shell syntax, and workflow YAML checks pass.
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.
@@ -53,3 +49,4 @@ Next up: none
 - Backend refactor (2026-11-17): Deduplicated `internal/game/board.go`, split `internal/lobby` into `*_ops.go` with typed `events.go`, extracted `internal/ws/sender.go` and `cmd/server/config.go` (B-01–B-05).
 - v1.1 AI Opponent (2026-11-19): F-09 Single-Player AI Opponent (`AI-01`–`AI-06`) — Hunt & Target AI engine, `lobby.createAI` room lifecycle, SQLite `is_ai`, UI, and Playwright E2E.
 - v1.1 Lobby Presence & Layout (2026-11-19): F-10 Live Online Player Count (`ONL-01`–`ONL-02`) and Lobby layout restructure (`UI-01`).
+- v1.1 Owner Analytics & CI/CD (2026-12-08): F-11 Owner `/admin` Analytics Dashboard and Ops-01 GitHub Actions CI/CD pipeline (shipped in v1.1.0).
