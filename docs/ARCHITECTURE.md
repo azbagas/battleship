@@ -13,7 +13,7 @@ Online Battleship is built as a monorepo with a React + TypeScript single-page a
 | Framework | React + Vite + `lucide-react` + `react-router-dom` + `recharts` (Frontend), Go `net/http` + WebSocket library (`github.com/coder/websocket`) | Lightweight SPA setup with dedicated `/admin` routing and charts on the client; minimal backend overhead with one goroutine per connection. |
 | Database | SQLite via pure-Go driver (`modernc.org/sqlite`) | Zero-ops single-file persistence for finished game records without requiring CGO in Docker builds. |
 | Testing | Go `testing` (`-race`, injectable clock), Vitest + React Testing Library, Playwright | Exhaustive unit, timer, concurrency, and two-browser end-to-end verification. |
-| Hosting/Deploy | Docker Compose on a single VPS (Go backend container + Caddy/nginx reverse proxy) | Simple operations with TLS termination, static asset serving, and a mounted volume for the SQLite file. |
+| Hosting/Deploy | GitHub Actions CI/CD → GHCR (`linux/amd64`) + Docker Compose on a single VPS (behind host Caddy reverse proxy) | Offloads container builds from the VPS, provides SHA-tagged images for fast rollback, and preserves the mounted SQLite volume and `backend/.env`. |
 
 ## Folder Structure
 ```
@@ -34,7 +34,10 @@ battleship/
 │   ├── internal/lobby/  # session registry, Room timers, typed events, & phase ops (*_ops.go, ai_ops.go, persistence.go)
 │   ├── internal/ws/     # WebSocket transport, sender.go outbox, protocol aliases, rate/IP limits
 │   └── internal/store/  # SQLite persistence and read-only analytics queries for completed games
-├── docker-compose.yml   # Single-VPS deployment stack
+├── .github/workflows/   # GitHub Actions CI (ci.yml) and GHCR/SSH CD (cd.yml) pipelines
+├── deploy/              # VPS deployment script (deploy.sh) with smoke checks & rollback
+├── docker-compose.yml   # Local & base Docker Compose stack
+├── docker-compose.prod.yml # Production Compose override pulling GHCR images
 ├── README.md            # Human-facing setup and usage
 └── docs/                # PRD.md, ARCHITECTURE.md, TASKS.md, PROTOCOL.md
 ```
@@ -132,6 +135,7 @@ All messages are JSON envelopes of the form `{ "type": string, "payload": object
 - **In-memory token bucket rate limiting, session eviction, and IP connection tracking:** Per-connection message rate limiting (10 msg/s, burst 20) and per-IP handshake rate limiting (5/s, burst 20) are managed via in-memory token buckets, while client IPs default to `RemoteAddr` unless `TRUST_PROXY=true` is enabled and are capped at 10 concurrent conns/IP. Idle disconnected sessions without an active room are pruned after 5 minutes (or oldest-first above 2,000 sessions) to bound memory. Trade-off: Limits and session state are local to the process and reset on restart, matching the single-VPS in-memory architecture without requiring Redis.
 - **Feature-module frontend layout (`src/features/`):** Each game phase owns a folder containing its screen composer, phase-specific hooks, and sub-components, while only cross-screen UI (`GridFrame`, `ConfirmDialog`, `ReconnectingBanner`, `ShipSvg`, `ConnectionBadge`, `BrandLogo`, `OpponentDisconnectBanner`) lives in `src/components/`. `LobbyProvider` keeps its single `useLobby()` context API while isolating pure message mappers (`roomStateMappers.ts`) and error translation (`lobbyErrorMessages.ts`). Trade-off: Preserves zero consumer/mock churn while eliminating multi-hundred-line screen components and duplicated timers, grid chrome, and room-state hydration logic.
 - **Feature-scoped files inside `internal/lobby` (`*_ops.go`) + typed `events.go`:** Backend packages stay organized by bounded domain (`game`, `lobby`, `ws`, `store`) because all phases mutate the shared `Room` state under a single `LobbyManager.mu` lock, while `LobbyManager` methods are split into feature-scoped operation files (`lobby_ops.go`, `ready_ops.go`, `placement_ops.go`, `battle_ops.go`, `disconnect_ops.go`, `rematch_ops.go`). `ws/protocol.go` aliases `lobby` event payload structs so both layers share a single typed schema without circular imports. Trade-off: Avoids artificial cross-package lock/visibility exports while removing monolith duplication.
+- **GitHub Actions CI/CD with GHCR prebuilt images and SSH Compose override:** `ci.yml` runs backend (`golangci-lint` v2, `go test -race`, `go build`), frontend (`eslint`, `vitest`, `tsc`/`vite build`), Playwright E2E, and Docker build checks on PRs and `dev` pushes. `cd.yml` gates `main` deploys on `ci.yml`, builds and pushes `linux/amd64` images to GHCR tagged `sha-<short>` and `latest`, syncs compose files + `deploy/deploy.sh` to the existing VPS folder, pulls using an ephemeral `GITHUB_TOKEN` login, verifies `/healthz` on both `:8080` and `:3000`, automatically rolls back to `.last_deployed_tag` on failure, and prunes unused images older than 7 days. Trade-off: Adds GHCR as an artifact registry compared to building on the VPS, in exchange for zero VPS build load, fast container swaps, and deterministic SHA-based rollbacks.
 
 ## Constraints & Non-Goals
 - **Fairness & Validation (NFR-1 to NFR-4):** Server is the sole source of truth; every client message is validated for schema, size (max 32 KB via `conn.SetReadLimit`), game phase, and turn ownership. Malformed or out-of-turn messages return an `error` event and never crash the server.

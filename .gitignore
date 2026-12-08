@@ -35,6 +35,9 @@ backend/cmd/server/server
 .env.test.local
 .env.production.local
 
+# Deployment state
+.last_deployed_tag
+
 # Logs
 npm-debug.log*
 yarn-debug.log*

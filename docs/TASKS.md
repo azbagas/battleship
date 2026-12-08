@@ -4,7 +4,7 @@
      Tag tasks with feature IDs. Each task has a "Done when" line. -->
 
 ## Current focus
-In progress: none (F-11 Owner `/admin` Analytics Dashboard complete)
+In progress: none (GitHub Actions CI/CD pipeline complete)
 
 Blocked: nothing
 
@@ -16,6 +16,7 @@ Next up: none
 
 ## v1.2
 - [x] **F-11 Owner Analytics Dashboard**: Password-protected `/admin` route and `/api/admin/*` endpoints backed by SQLite `games` analytics (`24h`/`7d`/`30d`/`all` & `all`/`pvp`/`ai` filters, KPI cards, Recharts volume & outcome charts, paginated recent matches table). Done when backend tests/lint/build and frontend tests/lint/build pass.
+- [x] **Ops-01 GitHub Actions CI/CD**: Reusable CI workflow (backend `golangci-lint` v2 + `go test -race` + build, frontend lint/test/build, Playwright E2E, Docker build check) and CD workflow (GHCR `linux/amd64` SHA-tagged builds, SSH deploy to VPS via `docker-compose.prod.yml` + `deploy/deploy.sh`, `/healthz` smoke checks, automatic rollback on failure, 7-day image prune, manual `workflow_dispatch` rollback). Done when tests, lint, build, Compose config, shell syntax, and workflow YAML checks pass.
 
 ## Notes / Decisions
 <!-- Non-obvious choices made during implementation, with a date.
@@ -43,6 +44,7 @@ Next up: none
 - 2026-11-26: Updated `LobbyProvider` to ignore session-handshake errors (`SESSION_ALREADY_ACTIVE`, `INVALID_HANDSHAKE`, `INVALID_NAME`) and clear `lobbyError` on `hello.ok` so starting a fresh session after a tab conflict enters the lobby without a stale error alert.
 - 2026-11-26: Updated F-01 session restore (`session.go`, `ws/protocol.go`, `ws/handler.go`, `wsClient.ts`, `SessionProvider.tsx`, `LobbyProvider.tsx`): `AttachConnection` now enforces `idleSessionTTL` for disconnected roomless sessions, and `hello` accepts `resumeOnly: true` on initial page mount so only active rooms/matches auto-restore while roomless or expired sessions receive `SESSION_NOT_RESUMABLE`, clear the stale token, and land on `HomeScreen` with the saved display name pre-filled.
 - 2026-11-26: Added 15-minute all-state session inactivity logout (`IDLE_TIMEOUT_SEC`, `SESSION_IDLE_TIMEOUT`, `wsSender.SendAndClose`, `LobbyManager.HandleIdleTimeout`) and 60-second battle AFK disconnect timer (`Room.HostAFKTimer`/`GuestAFKTimer`, started after a player's first auto-shot, cleared on manual `battle.fire`, awarding opponent `disconnect_timeout` win and signing out the AFK player on expiry).
+- 2026-11-30: Added GitHub Actions CI/CD (`.github/workflows/ci.yml`, `.github/workflows/cd.yml`), `docker-compose.prod.yml` GHCR override, and `deploy/deploy.sh` with ephemeral `GITHUB_TOKEN` GHCR auth, `/healthz` smoke checks, automatic rollback via `.last_deployed_tag`, and 7-day image pruning; migrated `backend/.golangci.yml` to v2 (`golangci-lint` v2.11 for Go 1.26 support) and fixed the resulting `QF1001` staticcheck finding in `internal/lobby/rematch_ops.go`.
 
 ## Archive
 <!-- Move finished version groups here as one-line summaries, e.g. "v1 shipped: F-01 to F-03." -->

@@ -70,7 +70,7 @@ func (m *LobbyManager) AcceptRematch(playerID string) error {
 
 	slog.Info("rematch offer accepted by player", "roomId", room.ID, "playerId", playerID, "hostRematch", room.HostRematch, "guestRematch", room.GuestRematch, "isAi", room.IsAI)
 
-	if !(room.HostRematch && room.GuestRematch) {
+	if !room.HostRematch || !room.GuestRematch {
 		m.mu.Unlock()
 		m.sendToRoom(opponentID, playerID, "rematch.offered", RematchOfferedPayload{By: playerID})
 		return nil
